@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const APP_VERSION = "4";
+  const APP_VERSION = "5";
   const ADVANCE_TYPES = ["我代墊", "對方代墊", "對方還我", "我還對方"];
   const LOGIN_TIMEOUT_MS = 25000;
 
@@ -37,6 +37,13 @@
     txDate: document.getElementById("tx-date"),
     txAmount: document.getElementById("tx-amount"),
     txCategory: document.getElementById("tx-category"),
+    categoryLabel: document.getElementById("tx-category-label"),
+    typeButtons: Array.from(document.querySelectorAll(".type-btn")),
+    advanceHint: document.getElementById("advance-hint"),
+    monthSummaryLabel: document.getElementById("month-summary-label"),
+    sumIncome: document.getElementById("sum-income"),
+    sumExpense: document.getElementById("sum-expense"),
+    sumBalance: document.getElementById("sum-balance"),
     txPayment: document.getElementById("tx-payment"),
     txPerson: document.getElementById("tx-person"),
     personSuggestions: document.getElementById("person-suggestions"),
@@ -66,6 +73,8 @@
     transactionPersonNames: [],
     transactions: [],
     summary: [],
+    txType: "expense",
+    monthly: { income: 0, expense: 0, balance: 0 },
   };
 
   function currentMonth() {
@@ -92,11 +101,12 @@
   function formatTWD(value) {
     const num = Number(value);
     if (!Number.isFinite(num)) return "NT$0";
-    const formatted = num.toLocaleString("zh-TW", {
-      minimumFractionDigits: Number.isInteger(num) ? 0 : 2,
+    const abs = Math.abs(num);
+    const formatted = abs.toLocaleString("zh-TW", {
+      minimumFractionDigits: Number.isInteger(abs) ? 0 : 2,
       maximumFractionDigits: 2,
     });
-    return "NT$" + formatted;
+    return (num < 0 ? "-NT$" : "NT$") + formatted;
   }
 
   function formatDateLabel(isoDate) {
@@ -232,14 +242,45 @@
     return option;
   }
 
-  function renderLookups() {
+  function categoryType(name) {
+    const found = state.categories.find(function (c) { return c.name === name; });
+    return found ? found.type : null;
+  }
+
+  function isAdvanceSelected() {
+    return Boolean(els.txAdvance.value);
+  }
+
+  function renderCategoryOptions() {
+    const filtered = state.categories.filter(function (c) { return c.type === state.txType; });
     fillSelect(
       els.txCategory,
-      state.categories,
+      filtered,
       "name",
       "name",
-      placeholderOption("", "請選擇")
+      placeholderOption("", isAdvanceSelected() ? "不填" : "請選擇")
     );
+  }
+
+  function setTxType(type) {
+    state.txType = type === "income" ? "income" : "expense";
+    els.typeButtons.forEach(function (btn) {
+      const active = btn.dataset.type === state.txType;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+    renderCategoryOptions();
+  }
+
+  function updateAdvanceMode() {
+    const advance = isAdvanceSelected();
+    setVisible(els.advanceHint, advance);
+    els.categoryLabel.textContent = advance ? "分類（選填）" : "分類";
+    renderCategoryOptions();
+  }
+
+  function renderLookups() {
+    renderCategoryOptions();
     fillSelect(
       els.txPayment,
       state.paymentMethods,
@@ -284,14 +325,29 @@
       dateEl.className = "tx-date";
       dateEl.textContent = formatDateLabel(row.date);
 
+      const isAdvance = Boolean(row.advance_type);
+      const isIncome = !isAdvance && categoryType(row.category) === "income";
+      item.classList.add(isAdvance ? "is-advance" : isIncome ? "is-income" : "is-expense");
+
       const amountEl = document.createElement("div");
-      amountEl.className = "tx-amount";
-      amountEl.textContent = formatTWD(row.amount);
+      amountEl.className = "tx-amount" + (isIncome ? " is-income" : "") + (isAdvance ? " is-advance" : "");
+      amountEl.textContent = (isIncome ? "+" : "") + formatTWD(row.amount);
 
       const meta = document.createElement("div");
       meta.className = "tx-meta";
-      const bits = [row.category, row.payment_method, row.person, row.advance_type].filter(Boolean);
-      meta.textContent = bits.join(" · ");
+      if (isAdvance) {
+        const tag = document.createElement("span");
+        tag.className = "tag-advance";
+        tag.textContent = "代墊";
+        meta.appendChild(tag);
+      } else if (isIncome) {
+        const tag = document.createElement("span");
+        tag.className = "tag-income";
+        tag.textContent = "收入";
+        meta.appendChild(tag);
+      }
+      const bits = [row.advance_type, row.person, row.category, row.payment_method].filter(Boolean);
+      meta.appendChild(document.createTextNode((isAdvance || isIncome ? " " : "") + bits.join(" · ")));
 
       const notes = document.createElement("div");
       notes.className = "tx-notes";
@@ -415,10 +471,38 @@
     renderSummary();
   }
 
+  function renderMonthly() {
+    const m = state.monthly;
+    els.sumIncome.textContent = formatTWD(m.income);
+    els.sumExpense.textContent = formatTWD(m.expense);
+    els.sumBalance.textContent = formatTWD(m.balance);
+    els.sumBalance.classList.toggle("is-positive", m.balance > 0);
+    els.sumBalance.classList.toggle("is-negative", m.balance < 0);
+    els.monthSummaryLabel.textContent = state.month
+      ? state.month.replace("-", " 年 ") + " 月（不含代墊）"
+      : "全部期間（不含代墊）";
+  }
+
+  async function loadMonthly() {
+    let query = state.client.from("monthly_summary").select("month,income,expense,balance");
+    if (state.month) query = query.eq("month", state.month + "-01");
+    const { data, error } = await query;
+    if (error) throw error;
+    const total = { income: 0, expense: 0, balance: 0 };
+    (data || []).forEach(function (row) {
+      total.income += Number(row.income) || 0;
+      total.expense += Number(row.expense) || 0;
+      total.balance += Number(row.balance) || 0;
+    });
+    state.monthly = total;
+    renderMonthly();
+  }
+
   async function refreshAll() {
     const parts = [
       ["分類與支付方式", loadLookups],
       ["記帳紀錄", loadTransactions],
+      ["月結算", loadMonthly],
       ["代墊結算", loadSummary],
     ];
     const settled = await Promise.allSettled(parts.map(function (part) { return part[1](); }));
@@ -455,6 +539,9 @@
     state.editingId = null;
     els.txForm.reset();
     els.txDate.value = todayISO();
+    state.txType = "expense";
+    setTxType("expense");
+    updateAdvanceMode();
     els.formTitle.textContent = "新增紀錄";
     els.txSubmit.textContent = "儲存";
     els.txCancel.hidden = true;
@@ -465,10 +552,12 @@
     state.editingId = row.id;
     els.txDate.value = row.date || todayISO();
     els.txAmount.value = row.amount;
+    els.txAdvance.value = ADVANCE_TYPES.indexOf(row.advance_type) >= 0 ? row.advance_type : "";
+    setTxType(categoryType(row.category) === "income" ? "income" : "expense");
+    updateAdvanceMode();
     els.txCategory.value = row.category || "";
     els.txPayment.value = row.payment_method || "";
     els.txPerson.value = row.person || "";
-    els.txAdvance.value = ADVANCE_TYPES.indexOf(row.advance_type) >= 0 ? row.advance_type : "";
     els.txNote1.value = row.note1 || "";
     els.txNote2.value = row.note2 || "";
     els.formTitle.textContent = "編輯紀錄";
@@ -483,17 +572,20 @@
     const date = els.txDate.value;
     const amount = Number(els.txAmount.value);
     const category = blankToNull(els.txCategory.value);
+    const advanceType = blankToNull(els.txAdvance.value);
+    const person = blankToNull(els.txPerson.value);
     if (!date) return { error: "請選擇日期。" };
     if (!Number.isFinite(amount) || amount <= 0) return { error: "請輸入大於 0 的金額。" };
-    if (!category) return { error: "請選擇分類。" };
+    if (advanceType && !person) return { error: "代墊需要填寫對象（例如公司、朋友的名字）。" };
+    if (!advanceType && !category) return { error: "請選擇分類。" };
     return {
       payload: {
         date: date,
         amount: amount,
         category: category,
         payment_method: blankToNull(els.txPayment.value),
-        person: blankToNull(els.txPerson.value),
-        advance_type: blankToNull(els.txAdvance.value),
+        person: person,
+        advance_type: advanceType,
         note1: blankToNull(els.txNote1.value),
         note2: blankToNull(els.txNote2.value),
       },
@@ -525,7 +617,7 @@
       if (error) throw error;
       const savedMessage = state.editingId ? "已更新這筆紀錄。" : "已新增一筆紀錄。";
       resetTransactionForm();
-      await Promise.all([loadLookups(), loadTransactions(), loadSummary()]);
+      await Promise.all([loadLookups(), loadTransactions(), loadMonthly(), loadSummary()]);
       showBanner(savedMessage, false);
       setView("list");
     } catch (error) {
@@ -544,7 +636,7 @@
       const { error } = await state.client.from("transactions").delete().eq("id", row.id);
       if (error) throw error;
       if (state.editingId === row.id) resetTransactionForm();
-      await Promise.all([loadLookups(), loadTransactions(), loadSummary()]);
+      await Promise.all([loadLookups(), loadTransactions(), loadMonthly(), loadSummary()]);
       showBanner("已刪除這筆紀錄。", false);
     } catch (error) {
       console.error(error);
@@ -620,6 +712,12 @@
     els.loginForm.addEventListener("submit", handleLogin);
     els.logoutBtn.addEventListener("click", handleLogout);
     els.txForm.addEventListener("submit", submitTransaction);
+    els.typeButtons.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        setTxType(btn.dataset.type);
+      });
+    });
+    els.txAdvance.addEventListener("change", updateAdvanceMode);
     els.txCancel.addEventListener("click", function () {
       resetTransactionForm();
     });
@@ -631,7 +729,7 @@
     els.monthFilter.addEventListener("change", async function () {
       state.month = els.monthFilter.value || "";
       try {
-        await loadTransactions();
+        await Promise.all([loadTransactions(), loadMonthly()]);
       } catch (error) {
         console.error(error);
         showBanner("紀錄載入失敗，請稍後再試。", true);
@@ -641,7 +739,7 @@
       state.month = "";
       els.monthFilter.value = "";
       try {
-        await loadTransactions();
+        await Promise.all([loadTransactions(), loadMonthly()]);
       } catch (error) {
         console.error(error);
         showBanner("紀錄載入失敗，請稍後再試。", true);

@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f3d36">
-  <meta name="app-version" content="4">
+  <meta name="app-version" content="5">
   <title>個人記帳</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=4">
+  <link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
   <div id="app">
@@ -27,7 +27,7 @@
           <p id="login-error" class="form-error" role="alert" hidden></p>
           <button type="submit" id="login-submit" class="btn btn-primary">登入</button>
         </form>
-        <p class="version-note">版本 4</p>
+        <p class="version-note">版本 5</p>
       </div>
     </section>
 
@@ -54,6 +54,12 @@
           <h2 id="form-title">新增紀錄</h2>
           <form id="tx-form" novalidate method="post" onsubmit="return false;">
             <div class="form-grid">
+              <div class="field field-wide">
+                <div class="type-toggle" role="group" aria-label="記帳類型">
+                  <button type="button" id="type-expense" class="type-btn is-active" data-type="expense" aria-pressed="true">支出</button>
+                  <button type="button" id="type-income" class="type-btn" data-type="income" aria-pressed="false">收入</button>
+                </div>
+              </div>
               <div class="field">
                 <label for="tx-date">日期</label>
                 <input id="tx-date" name="date" type="date" required>
@@ -66,8 +72,8 @@
                 </div>
               </div>
               <div class="field">
-                <label for="tx-category">分類</label>
-                <select id="tx-category" name="category" required>
+                <label for="tx-category" id="tx-category-label">分類</label>
+                <select id="tx-category" name="category">
                   <option value="">請選擇</option>
                 </select>
               </div>
@@ -92,6 +98,7 @@
                   <option value="我還對方">我還對方</option>
                 </select>
               </div>
+              <p id="advance-hint" class="advance-hint field-wide" hidden>代墊模式：這筆不會算進收入或支出，只會出現在「代墊結算」。需要填寫對象，分類可以不填。（例如公司報銷：對象填「公司」，先付用「我代墊」，公司還款用「對方還我」。）</p>
               <div class="field field-wide">
                 <label for="tx-note1">備註 1</label>
                 <input id="tx-note1" name="note1" type="text" maxlength="200">
@@ -118,6 +125,14 @@
               <button type="button" id="month-all" class="btn btn-tiny">全部</button>
             </div>
           </div>
+          <div id="month-summary" class="month-summary" aria-live="polite">
+            <p id="month-summary-label" class="month-summary-label"></p>
+            <div class="month-summary-grid">
+              <div class="stat stat-income"><span class="stat-label">收入合計</span><span id="sum-income" class="stat-value">NT$0</span></div>
+              <div class="stat stat-expense"><span class="stat-label">支出合計</span><span id="sum-expense" class="stat-value">NT$0</span></div>
+              <div class="stat stat-balance"><span class="stat-label">結餘</span><span id="sum-balance" class="stat-value">NT$0</span></div>
+            </div>
+          </div>
           <p id="list-empty" class="empty-state" hidden>這個期間還沒有紀錄。</p>
           <ul id="tx-list" class="tx-list"></ul>
         </section>
@@ -137,7 +152,7 @@
   </noscript>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="config.js?v=4"></script>
-  <script src="app.js?v=4"></script>
+  <script src="config.js?v=5"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

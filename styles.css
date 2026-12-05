@@ -502,3 +502,105 @@ h2 { font-size: 1.2rem; }
   color: var(--muted);
   text-align: center;
 }
+
+/* Income / expense toggle */
+.type-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  margin-top: 0.4rem;
+  background: var(--teal-soft);
+  border-radius: 999px;
+}
+
+.type-btn {
+  appearance: none;
+  border: 0;
+  border-radius: 999px;
+  min-height: 44px;
+  background: transparent;
+  color: var(--teal);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.type-btn.is-active {
+  background: var(--teal);
+  color: #f7f4ee;
+}
+
+.type-btn[data-type="income"].is-active {
+  background: var(--positive);
+}
+
+.advance-hint {
+  margin: 0.6rem 0 0.2rem;
+  padding: 0.7rem 0.9rem;
+  border-radius: 12px;
+  background: #f6ecd6;
+  color: var(--gold);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+/* Monthly summary */
+.month-summary {
+  margin-bottom: 1rem;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.month-summary-label {
+  margin: 0 0 10px;
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+
+.month-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.stat {
+  display: grid;
+  gap: 4px;
+}
+
+.stat-label {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.stat-value {
+  font-weight: 700;
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+  word-break: break-all;
+}
+
+.stat-income .stat-value { color: var(--positive); }
+.stat-balance .stat-value.is-positive { color: var(--positive); }
+.stat-balance .stat-value.is-negative { color: var(--negative); }
+
+/* Row kinds in the list */
+.tx-amount.is-income { color: var(--positive); }
+.tx-amount.is-advance { color: var(--gold); }
+
+.tag-advance,
+.tag-income {
+  display: inline-block;
+  padding: 1px 8px;
+  margin-right: 2px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.tag-advance { background: #f6ecd6; color: var(--gold); }
+.tag-income { background: var(--teal-soft); color: var(--positive); }
+
+.tx-item.is-advance { border-left: 3px solid #e2c48a; padding-left: 10px; }
