@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const APP_VERSION = "6.1";
+  const APP_VERSION = "7";
   const ADVANCE_TYPES = ["我代墊", "對方代墊", "對方還我", "我還對方"];
   const LOGIN_TIMEOUT_MS = 25000;
 
@@ -31,6 +31,7 @@
       new: document.getElementById("view-new"),
       list: document.getElementById("view-list"),
       advances: document.getElementById("view-advances"),
+      invest: document.getElementById("view-invest"),
     },
     formTitle: document.getElementById("form-title"),
     txForm: document.getElementById("tx-form"),
@@ -89,6 +90,41 @@
     riError: document.getElementById("ri-error"),
     riSubmit: document.getElementById("ri-submit"),
     riCancel: document.getElementById("ri-cancel"),
+    sumInvest: document.getElementById("sum-invest"),
+    invCost: document.getElementById("inv-cost"),
+    invValue: document.getElementById("inv-value"),
+    invUnrealized: document.getElementById("inv-unrealized"),
+    invRealized: document.getElementById("inv-realized"),
+    invDividends: document.getElementById("inv-dividends"),
+    holdingsEmpty: document.getElementById("holdings-empty"),
+    holdingsTable: document.getElementById("holdings-table"),
+    holdingsBody: document.getElementById("holdings-body"),
+    tradeForm: document.getElementById("trade-form"),
+    tradeFormTitle: document.getElementById("trade-form-title"),
+    stAction: document.getElementById("st-action"),
+    stDate: document.getElementById("st-date"),
+    stSymbol: document.getElementById("st-symbol"),
+    symbolSuggestions: document.getElementById("symbol-suggestions"),
+    stName: document.getElementById("st-name"),
+    stShares: document.getElementById("st-shares"),
+    stSharesLabel: document.getElementById("st-shares-label"),
+    stPrice: document.getElementById("st-price"),
+    stPriceLabel: document.getElementById("st-price-label"),
+    stFee: document.getElementById("st-fee"),
+    stFeeField: document.getElementById("st-fee-field"),
+    stTax: document.getElementById("st-tax"),
+    stTaxField: document.getElementById("st-tax-field"),
+    stAmount: document.getElementById("st-amount"),
+    stAmountLabel: document.getElementById("st-amount-label"),
+    stAmountHint: document.getElementById("st-amount-hint"),
+    stPeriodic: document.getElementById("st-periodic"),
+    stPeriodicField: document.getElementById("st-periodic-field"),
+    stNote: document.getElementById("st-note"),
+    stError: document.getElementById("st-error"),
+    stSubmit: document.getElementById("st-submit"),
+    stCancel: document.getElementById("st-cancel"),
+    tradeEmpty: document.getElementById("trade-empty"),
+    tradeList: document.getElementById("trade-list"),
   };
 
   const state = {
@@ -109,6 +145,10 @@
     checklistTx: [],
     recurring: [],
     editingRecurringId: null,
+    trades: [],
+    holdings: [],
+    editingTradeId: null,
+    tradeAmountDirty: false,
   };
 
   function currentMonth() {
@@ -231,6 +271,10 @@
     state.transactions = [];
     state.summary = [];
     state.recurring = [];
+    state.trades = [];
+    state.holdings = [];
+    resetTradeForm();
+    els.sumInvest.textContent = "NT$0";
     state.checklistTx = [];
     state.checklistMonth = currentMonth();
     els.checklistMonth.value = state.checklistMonth;
@@ -535,6 +579,11 @@
     });
     state.monthly = total;
     renderMonthly();
+    try {
+      await loadInvestMonth();
+    } catch (investError) {
+      console.error("[data] failed: 本月投入投資", investError);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -990,6 +1039,461 @@
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // 投資 (stock investment tracking)
+  // Stock buys are not expenses and dividends are not income; they never touch
+  // the transactions table or the monthly income/expense totals.
+  // ---------------------------------------------------------------------------
+
+  const ACTION_LABEL = { buy: "買進", sell: "賣出", dividend: "股利" };
+
+  function round2(value) {
+    return Math.round(value * 100) / 100;
+  }
+
+  function numOrNull(text) {
+    const trimmed = String(text === undefined || text === null ? "" : text).trim();
+    if (trimmed === "") return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : NaN;
+  }
+
+  function formatShares(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "0";
+    return n.toLocaleString("zh-TW", { maximumFractionDigits: 6 });
+  }
+
+  function formatPrice(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return "—";
+    return n.toLocaleString("zh-TW", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  }
+
+  function signedTWD(value) {
+    const n = Number(value) || 0;
+    return (n > 0 ? "+" : "") + formatTWD(n);
+  }
+
+  function plClass(value) {
+    const n = Number(value) || 0;
+    return n > 0 ? "is-positive" : n < 0 ? "is-negative" : "";
+  }
+
+  // Suggested total cash for a trade; null when it cannot be computed yet.
+  function computeTradeAmount(action, shares, price, fee, tax) {
+    if (action === "dividend") return null;
+    if (!Number.isFinite(shares) || !Number.isFinite(price) || shares <= 0) return null;
+    const gross = round2(shares * price);
+    const f = Number.isFinite(fee) ? fee : 0;
+    const t = Number.isFinite(tax) ? tax : 0;
+    return action === "sell" ? round2(gross - f - t) : round2(gross + f);
+  }
+
+  function updateTradeFormMode() {
+    const action = els.stAction.value;
+    const dividend = action === "dividend";
+    els.stSharesLabel.textContent = dividend ? "股數（選填）" : "股數";
+    els.stPriceLabel.textContent = dividend ? "每股股利（選填）" : "單價";
+    els.stAmountLabel.textContent = dividend ? "收到的股利金額" : action === "sell" ? "實收金額" : "實付金額";
+    setVisible(els.stFeeField, !dividend);
+    setVisible(els.stTaxField, action === "sell");
+    setVisible(els.stPeriodicField, action === "buy");
+    setVisible(els.stAmountHint, !dividend);
+    if (dividend) els.stPeriodic.checked = false;
+    if (action !== "sell") els.stTax.value = "";
+    if (dividend) els.stFee.value = "";
+  }
+
+  function autoFillTradeAmount() {
+    if (state.tradeAmountDirty) return;
+    const amount = computeTradeAmount(
+      els.stAction.value,
+      numOrNull(els.stShares.value),
+      numOrNull(els.stPrice.value),
+      numOrNull(els.stFee.value),
+      numOrNull(els.stTax.value)
+    );
+    els.stAmount.value = amount === null || !(amount >= 0) ? "" : String(amount);
+  }
+
+  function resetTradeForm() {
+    state.editingTradeId = null;
+    state.tradeAmountDirty = false;
+    els.tradeForm.reset();
+    els.stDate.value = todayISO();
+    els.stAction.value = "buy";
+    els.stPeriodic.checked = false;
+    updateTradeFormMode();
+    els.tradeFormTitle.textContent = "新增交易";
+    els.stSubmit.textContent = "儲存交易";
+    els.stCancel.hidden = true;
+    showError(els.stError, "");
+  }
+
+  function renderSymbolSuggestions() {
+    const symbols = new Set();
+    state.holdings.forEach(function (h) { symbols.add(h.symbol); });
+    state.trades.forEach(function (t) { symbols.add(t.symbol); });
+    els.symbolSuggestions.innerHTML = "";
+    Array.from(symbols).sort().forEach(function (symbol) {
+      const option = document.createElement("option");
+      option.value = symbol;
+      els.symbolSuggestions.appendChild(option);
+    });
+  }
+
+  function knownName(symbol) {
+    const key = String(symbol || "").trim().toUpperCase();
+    const h = state.holdings.find(function (x) { return String(x.symbol).toUpperCase() === key; });
+    if (h && h.name) return h.name;
+    const t = state.trades.find(function (x) { return String(x.symbol).toUpperCase() === key && x.name; });
+    return t ? t.name : "";
+  }
+
+  function renderInvestSummary() {
+    let cost = 0, value = 0, realized = 0, dividends = 0, unrealized = 0;
+    state.holdings.forEach(function (h) {
+      cost += Number(h.total_cost) || 0;
+      realized += Number(h.realized_pl) || 0;
+      dividends += Number(h.total_dividends) || 0;
+      if (h.market_value !== null && h.market_value !== undefined) {
+        value += Number(h.market_value) || 0;
+        unrealized += Number(h.unrealized_pl) || 0;
+      }
+    });
+    els.invCost.textContent = formatTWD(cost);
+    els.invValue.textContent = formatTWD(value);
+    els.invUnrealized.textContent = signedTWD(unrealized);
+    els.invUnrealized.className = "stat-value " + plClass(unrealized);
+    els.invRealized.textContent = signedTWD(realized);
+    els.invRealized.className = "stat-value " + plClass(realized);
+    els.invDividends.textContent = formatTWD(dividends);
+  }
+
+  function addCell(row, label, node, className) {
+    const td = document.createElement("td");
+    td.dataset.label = label;
+    if (className) td.className = className;
+    if (typeof node === "string") td.textContent = node;
+    else td.appendChild(node);
+    row.appendChild(td);
+    return td;
+  }
+
+  function renderHoldings() {
+    els.holdingsBody.innerHTML = "";
+    const rows = state.holdings;
+    els.holdingsEmpty.hidden = rows.length > 0;
+    els.holdingsTable.hidden = rows.length === 0;
+    rows.forEach(function (h) {
+      const tr = document.createElement("tr");
+      tr.dataset.symbol = h.symbol;
+
+      const stock = document.createElement("div");
+      stock.className = "holding-stock";
+      const sym = document.createElement("strong");
+      sym.textContent = h.symbol;
+      stock.appendChild(sym);
+      if (h.name) {
+        const nm = document.createElement("span");
+        nm.textContent = h.name;
+        stock.appendChild(nm);
+      }
+      addCell(tr, "股票", stock, "col-stock");
+      addCell(tr, "持有股數", formatShares(h.shares), "col-num");
+      addCell(tr, "平均成本", h.avg_cost === null || h.avg_cost === undefined ? "—" : formatPrice(h.avg_cost), "col-num");
+
+      const priceBox = document.createElement("div");
+      priceBox.className = "price-edit";
+      const input = document.createElement("input");
+      input.type = "number";
+      input.inputMode = "decimal";
+      input.min = "0";
+      input.step = "any";
+      input.className = "price-input";
+      input.setAttribute("aria-label", h.symbol + " 現價");
+      input.value = h.current_price === null || h.current_price === undefined ? "" : String(Number(h.current_price));
+      const save = document.createElement("button");
+      save.type = "button";
+      save.className = "btn-edit price-save";
+      save.textContent = "更新";
+      save.addEventListener("click", function () { savePrice(h.symbol, input.value); });
+      input.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          savePrice(h.symbol, input.value);
+        }
+      });
+      priceBox.appendChild(input);
+      priceBox.appendChild(save);
+      if (h.price_updated_at) {
+        const when = document.createElement("small");
+        when.className = "price-when";
+        when.textContent = "更新於 " + new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei", month: "2-digit", day: "2-digit" })
+          .format(new Date(h.price_updated_at)).replace("-", "/");
+        priceBox.appendChild(when);
+      }
+      addCell(tr, "現價", priceBox, "col-price");
+
+      addCell(tr, "總成本", formatTWD(h.total_cost), "col-num");
+      addCell(tr, "市值", h.market_value === null || h.market_value === undefined ? "請輸入現價" : formatTWD(h.market_value), "col-num");
+
+      const plBox = document.createElement("div");
+      if (h.unrealized_pl === null || h.unrealized_pl === undefined) {
+        plBox.textContent = "—";
+      } else {
+        const amt = document.createElement("span");
+        amt.textContent = signedTWD(h.unrealized_pl);
+        const pct = document.createElement("small");
+        const pctNum = Number(h.unrealized_pl_pct);
+        pct.textContent = Number.isFinite(pctNum) ? "（" + (pctNum > 0 ? "+" : "") + pctNum.toFixed(2) + "%）" : "";
+        plBox.appendChild(amt);
+        plBox.appendChild(pct);
+        plBox.className = plClass(h.unrealized_pl);
+      }
+      addCell(tr, "未實現損益", plBox, "col-num col-pl");
+
+      const realized = document.createElement("span");
+      realized.textContent = signedTWD(h.realized_pl);
+      realized.className = plClass(h.realized_pl);
+      addCell(tr, "已實現損益", realized, "col-num");
+      addCell(tr, "累計股利", formatTWD(h.total_dividends), "col-num");
+      els.holdingsBody.appendChild(tr);
+    });
+  }
+
+  function renderTrades() {
+    els.tradeList.innerHTML = "";
+    const rows = state.trades;
+    els.tradeEmpty.hidden = rows.length > 0;
+    rows.forEach(function (t) {
+      const li = document.createElement("li");
+      li.className = "trade-item is-" + t.action;
+      li.dataset.tradeId = t.id;
+
+      const head = document.createElement("div");
+      head.className = "trade-head";
+      const date = document.createElement("span");
+      date.className = "trade-date";
+      date.textContent = formatDateLabel(t.date);
+      const tag = document.createElement("span");
+      tag.className = "tag-trade is-" + t.action;
+      tag.textContent = ACTION_LABEL[t.action] || t.action;
+      const sym = document.createElement("strong");
+      sym.textContent = t.symbol + (t.name ? " " + t.name : "");
+      head.appendChild(date);
+      head.appendChild(tag);
+      head.appendChild(sym);
+      if (t.is_periodic) {
+        const per = document.createElement("span");
+        per.className = "tag-periodic";
+        per.textContent = "定期定額";
+        head.appendChild(per);
+      }
+
+      const amount = document.createElement("div");
+      amount.className = "trade-amount";
+      amount.textContent = (t.action === "buy" ? "-" : "+") + formatTWD(t.amount);
+
+      const detail = document.createElement("div");
+      detail.className = "trade-detail";
+      const bits = [];
+      if (t.shares !== null && t.shares !== undefined) {
+        bits.push(formatShares(t.shares) + " 股" + (t.price !== null && t.price !== undefined ? " × " + formatPrice(t.price) : ""));
+      }
+      if (Number(t.fee)) bits.push("手續費 " + formatTWD(t.fee));
+      if (Number(t.tax)) bits.push("交易稅 " + formatTWD(t.tax));
+      if (t.note) bits.push(t.note);
+      detail.textContent = bits.join(" · ");
+
+      const actions = document.createElement("div");
+      actions.className = "tx-actions";
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn-edit trade-edit";
+      editBtn.textContent = "編輯";
+      editBtn.addEventListener("click", function () { startEditTrade(t); });
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn-danger trade-delete";
+      delBtn.textContent = "刪除";
+      delBtn.addEventListener("click", function () { deleteTrade(t); });
+      actions.appendChild(editBtn);
+      actions.appendChild(delBtn);
+
+      li.appendChild(head);
+      li.appendChild(amount);
+      if (bits.length) li.appendChild(detail);
+      li.appendChild(actions);
+      els.tradeList.appendChild(li);
+    });
+  }
+
+  async function loadInvestMonth() {
+    let query = state.client.from("stock_monthly_invested").select("month,net_invested");
+    if (state.month) query = query.eq("month", state.month + "-01");
+    const { data, error } = await query;
+    if (error) throw error;
+    let total = 0;
+    (data || []).forEach(function (row) { total += Number(row.net_invested) || 0; });
+    els.sumInvest.textContent = formatTWD(total);
+  }
+
+  async function loadInvest() {
+    const [tradesRes, holdingsRes] = await Promise.all([
+      state.client
+        .from("stock_trades")
+        .select("*")
+        .order("date", { ascending: false })
+        .order("created_at", { ascending: false }),
+      state.client.from("stock_holdings").select("*").order("symbol"),
+    ]);
+    if (tradesRes.error) throw tradesRes.error;
+    if (holdingsRes.error) throw holdingsRes.error;
+    state.trades = tradesRes.data || [];
+    state.holdings = holdingsRes.data || [];
+    renderInvestSummary();
+    renderHoldings();
+    renderTrades();
+    renderSymbolSuggestions();
+    await loadInvestMonth();
+  }
+
+  async function savePrice(symbol, rawValue) {
+    const price = numOrNull(rawValue);
+    if (price === null || Number.isNaN(price) || price < 0) {
+      showBanner("請輸入正確的現價（數字，不能是負數）。", true);
+      return;
+    }
+    try {
+      const { error } = await state.client.from("stock_prices").upsert(
+        {
+          user_id: state.session.user.id,
+          symbol: symbol,
+          current_price: price,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "user_id,symbol" }
+      );
+      if (error) throw error;
+      await loadInvest();
+      showBanner("已更新 " + symbol + " 的現價。", false);
+    } catch (error) {
+      console.error(error);
+      showBanner("現價更新失敗，請稍後再試。", true);
+    }
+  }
+
+  function readTradePayload() {
+    const action = els.stAction.value;
+    const symbol = els.stSymbol.value.trim().toUpperCase();
+    const date = els.stDate.value;
+    const shares = numOrNull(els.stShares.value);
+    const price = numOrNull(els.stPrice.value);
+    const fee = numOrNull(els.stFee.value);
+    const tax = numOrNull(els.stTax.value);
+    const amount = numOrNull(els.stAmount.value);
+    if (!date) return { error: "請選擇日期。" };
+    if (!symbol) return { error: "請輸入股票代號。" };
+    if ([shares, price, fee, tax, amount].some(function (v) { return Number.isNaN(v); })) {
+      return { error: "請檢查數字欄位，只能填數字。" };
+    }
+    if (action !== "dividend") {
+      if (shares === null || !(shares > 0)) return { error: "請輸入大於 0 的股數。" };
+      if (price === null || price < 0) return { error: "請輸入單價。" };
+    } else if (shares !== null && !(shares > 0)) {
+      return { error: "股數要大於 0，或留空。" };
+    }
+    if ((fee !== null && fee < 0) || (tax !== null && tax < 0)) return { error: "手續費和交易稅不能是負數。" };
+    if (amount === null || !(amount > 0)) return { error: "請輸入大於 0 的總金額。" };
+    return {
+      payload: {
+        date: date,
+        symbol: symbol,
+        name: blankToNull(els.stName.value),
+        action: action,
+        shares: shares,
+        price: price,
+        fee: action === "dividend" ? 0 : fee === null ? 0 : fee,
+        tax: action === "sell" ? (tax === null ? 0 : tax) : 0,
+        amount: amount,
+        is_periodic: action === "buy" && els.stPeriodic.checked,
+        note: blankToNull(els.stNote.value),
+      },
+    };
+  }
+
+  async function submitTrade(event) {
+    event.preventDefault();
+    const result = readTradePayload();
+    if (result.error) {
+      showError(els.stError, result.error);
+      return;
+    }
+    showError(els.stError, "");
+    els.stSubmit.disabled = true;
+    try {
+      let error;
+      const wasEditing = Boolean(state.editingTradeId);
+      if (wasEditing) {
+        const res = await state.client.from("stock_trades").update(result.payload).eq("id", state.editingTradeId);
+        error = res.error;
+      } else {
+        const res = await state.client.from("stock_trades").insert(result.payload);
+        error = res.error;
+      }
+      if (error) throw error;
+      resetTradeForm();
+      await loadInvest();
+      showBanner(wasEditing ? "已更新這筆交易。" : "已新增一筆交易。", false);
+    } catch (error) {
+      console.error(error);
+      showError(els.stError, "儲存失敗，請稍後再試。");
+    } finally {
+      els.stSubmit.disabled = false;
+    }
+  }
+
+  function startEditTrade(t) {
+    state.editingTradeId = t.id;
+    state.tradeAmountDirty = true; // keep the saved amount exactly as stored
+    els.stAction.value = t.action;
+    updateTradeFormMode();
+    els.stDate.value = t.date;
+    els.stSymbol.value = t.symbol;
+    els.stName.value = t.name || "";
+    els.stShares.value = t.shares === null || t.shares === undefined ? "" : Number(t.shares);
+    els.stPrice.value = t.price === null || t.price === undefined ? "" : Number(t.price);
+    els.stFee.value = Number(t.fee) ? Number(t.fee) : "";
+    els.stTax.value = Number(t.tax) ? Number(t.tax) : "";
+    els.stAmount.value = Number(t.amount);
+    els.stPeriodic.checked = Boolean(t.is_periodic);
+    els.stNote.value = t.note || "";
+    els.tradeFormTitle.textContent = "編輯交易";
+    els.stSubmit.textContent = "儲存變更";
+    els.stCancel.hidden = false;
+    showError(els.stError, "");
+    els.tradeForm.scrollIntoView({ behavior: "smooth", block: "start" });
+    els.stShares.focus({ preventScroll: true });
+  }
+
+  async function deleteTrade(t) {
+    const label = formatDateLabel(t.date) + " " + (ACTION_LABEL[t.action] || "") + " " + t.symbol + " " + formatTWD(t.amount);
+    const ok = window.confirm("確定要刪除這筆交易嗎？\n" + label + "\n此動作無法復原。");
+    if (!ok) return;
+    try {
+      const { error } = await state.client.from("stock_trades").delete().eq("id", t.id);
+      if (error) throw error;
+      if (state.editingTradeId === t.id) resetTradeForm();
+      await loadInvest();
+      showBanner("已刪除這筆交易。", false);
+    } catch (error) {
+      console.error(error);
+      showBanner("刪除失敗，請稍後再試。", true);
+    }
+  }
+
   async function refreshAll() {
     const parts = [
       ["分類與支付方式", loadLookups],
@@ -997,6 +1501,7 @@
       ["月結算", loadMonthly],
       ["代墊結算", loadSummary],
       ["固定項目", loadChecklist],
+      ["投資", loadInvest],
     ];
     const settled = await Promise.allSettled(parts.map(function (part) { return part[1](); }));
     const failed = [];
@@ -1211,6 +1716,23 @@
       });
     });
     els.txAdvance.addEventListener("change", updateAdvanceMode);
+    els.tradeForm.addEventListener("submit", submitTrade);
+    els.stCancel.addEventListener("click", resetTradeForm);
+    els.stAction.addEventListener("change", function () {
+      updateTradeFormMode();
+      autoFillTradeAmount();
+    });
+    [els.stShares, els.stPrice, els.stFee, els.stTax].forEach(function (input) {
+      input.addEventListener("input", autoFillTradeAmount);
+    });
+    els.stAmount.addEventListener("input", function () {
+      // A typed amount stops auto-calculation; clearing the field turns it back on.
+      state.tradeAmountDirty = els.stAmount.value.trim() !== "";
+      if (!state.tradeAmountDirty) autoFillTradeAmount();
+    });
+    els.stSymbol.addEventListener("change", function () {
+      if (!els.stName.value.trim()) els.stName.value = knownName(els.stSymbol.value);
+    });
     els.checklistMonth.addEventListener("change", function () {
       changeChecklistMonth(els.checklistMonth.value);
     });
@@ -1271,6 +1793,7 @@
     els.txDate.value = todayISO();
     els.monthFilter.value = state.month;
     els.checklistMonth.value = state.checklistMonth;
+    resetTradeForm();
     setManageOpen(false);
     setView("new");
 
@@ -1326,5 +1849,6 @@
     isDueMonth: isDueMonth,
     findMatches: findMatches,
     itemStatus: itemStatus,
+    computeTradeAmount: computeTradeAmount,
   };
 })();

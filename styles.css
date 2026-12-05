@@ -232,7 +232,7 @@ h2 { font-size: 1.2rem; }
 
 .tab-nav {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   max-width: 880px;
   margin: 0 auto;
   padding: 0 12px;
@@ -765,4 +765,161 @@ h2 { font-size: 1.2rem; }
   }
   .check-actions { justify-self: start; margin-top: 4px; }
   .check-add { width: 100%; }
+}
+
+/* ===== v7: 投資 ===== */
+.month-invest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+  font-size: 0.9rem;
+}
+
+.month-invest-label { color: var(--muted); }
+.month-invest-value { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.month-invest-note { color: var(--muted); font-size: 0.78rem; }
+
+.invest-h { margin: 1.4rem 0 0.6rem; font-size: 1.05rem; }
+
+.invest-summary {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+}
+
+.stat-value.is-positive { color: var(--positive); }
+.stat-value.is-negative { color: var(--negative); }
+
+.holdings-wrap { overflow-x: auto; }
+
+.holdings-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.holdings-table th,
+.holdings-table td {
+  padding: 10px 8px;
+  text-align: right;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+  font-variant-numeric: tabular-nums;
+}
+
+.holdings-table th { color: var(--muted); font-weight: 500; font-size: 0.82rem; white-space: nowrap; }
+.holdings-table th:first-child,
+.holdings-table td.col-stock { text-align: left; }
+
+.holding-stock { display: grid; gap: 2px; }
+.holding-stock span { font-size: 0.8rem; color: var(--muted); }
+
+.price-edit { display: inline-grid; grid-template-columns: minmax(0, 7rem) auto; gap: 6px; align-items: center; justify-content: end; }
+.price-edit .price-when { grid-column: 1 / -1; color: var(--muted); font-size: 0.75rem; text-align: right; }
+
+.price-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  text-align: right;
+}
+
+.price-save { min-height: 40px; }
+
+.col-pl small { display: block; font-size: 0.8rem; }
+.is-positive { color: var(--positive); }
+.is-negative { color: var(--negative); }
+
+.field-hint { margin: 0.35rem 0 0; font-size: 0.78rem; color: var(--muted); line-height: 1.5; }
+
+.st-check { margin-top: 0.4rem; }
+
+.trade-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+
+.trade-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.trade-item.is-buy { border-left-color: var(--teal); }
+.trade-item.is-sell { border-left-color: var(--gold); }
+.trade-item.is-dividend { border-left-color: var(--positive); }
+
+.trade-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.trade-date { color: var(--muted); font-size: 0.86rem; }
+.trade-amount { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.trade-detail { grid-column: 1 / -1; font-size: 0.85rem; color: var(--muted); }
+.trade-item .tx-actions { grid-column: 1 / -1; display: flex; gap: 8px; }
+
+.tag-trade,
+.tag-periodic {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.tag-trade.is-buy { background: var(--teal-soft); color: var(--teal); }
+.tag-trade.is-sell { background: #f6ecd6; color: var(--gold); }
+.tag-trade.is-dividend { background: #dff1e7; color: var(--positive); }
+.tag-periodic { background: #ece6d8; color: var(--muted); }
+
+@media (max-width: 720px) {
+  .invest-summary { grid-template-columns: 1fr 1fr; }
+
+  .holdings-wrap { overflow-x: visible; }
+  .holdings-table thead { display: none; }
+  .holdings-table,
+  .holdings-table tbody { display: block; }
+  .holdings-table tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 12px;
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
+  }
+  .holdings-table td {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 0;
+    text-align: left;
+    border-bottom: 1px dashed var(--line);
+  }
+  .holdings-table td::before {
+    content: attr(data-label);
+    font-size: 0.74rem;
+    color: var(--muted);
+  }
+  .holdings-table td.col-stock { grid-column: 1 / -1; font-size: 1.02rem; }
+  .holdings-table td.col-price { grid-column: 1 / -1; }
+  .holdings-table td.col-stock::before { content: none; }
+  .price-edit { display: grid; grid-template-columns: 1fr auto; justify-content: stretch; }
+  .price-edit .price-when { text-align: left; }
+}
+
+@media (max-width: 420px) {
+  .tab-btn { font-size: 0.92rem; }
 }

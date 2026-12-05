@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f3d36">
-  <meta name="app-version" content="6.1">
+  <meta name="app-version" content="7">
   <title>個人記帳</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=6.1">
+  <link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
   <div id="app">
@@ -27,7 +27,7 @@
           <p id="login-error" class="form-error" role="alert" hidden></p>
           <button type="submit" id="login-submit" class="btn btn-primary">登入</button>
         </form>
-        <p class="version-note">版本 6.1</p>
+        <p class="version-note">版本 7</p>
       </div>
     </section>
 
@@ -44,6 +44,7 @@
           <button type="button" class="tab-btn is-active" data-view="new">記一筆</button>
           <button type="button" class="tab-btn" data-view="list">紀錄</button>
           <button type="button" class="tab-btn" data-view="advances">代墊結算</button>
+          <button type="button" class="tab-btn" data-view="invest">投資</button>
         </nav>
       </header>
 
@@ -236,6 +237,7 @@
               <div class="stat stat-expense"><span class="stat-label">支出合計</span><span id="sum-expense" class="stat-value">NT$0</span></div>
               <div class="stat stat-balance"><span class="stat-label">結餘</span><span id="sum-balance" class="stat-value">NT$0</span></div>
             </div>
+            <p class="month-invest"><span class="month-invest-label">本月投入投資</span><span id="sum-invest" class="month-invest-value">NT$0</span><span class="month-invest-note">（買進扣掉賣出，不算在支出內）</span></p>
           </div>
           <p id="list-empty" class="empty-state" hidden>這個期間還沒有紀錄。</p>
           <ul id="tx-list" class="tx-list"></ul>
@@ -247,6 +249,107 @@
           <p id="advance-empty" class="empty-state" hidden>目前沒有代墊紀錄。</p>
           <div id="advance-list" class="advance-list"></div>
         </section>
+
+        <section id="view-invest" class="panel" data-panel="invest" hidden>
+          <h2>投資</h2>
+          <p class="panel-help">股票買賣不算支出，股利也不算收入，只在這裡統計。成本用「移動平均法」計算：每次買進把含手續費的金額加進成本，賣出時依平均成本扣除。現價需要自己輸入。</p>
+
+          <div id="invest-summary" class="invest-summary" aria-live="polite">
+            <div class="stat"><span class="stat-label">總成本</span><span id="inv-cost" class="stat-value">NT$0</span></div>
+            <div class="stat"><span class="stat-label">目前市值</span><span id="inv-value" class="stat-value">NT$0</span></div>
+            <div class="stat"><span class="stat-label">未實現損益</span><span id="inv-unrealized" class="stat-value">NT$0</span></div>
+            <div class="stat"><span class="stat-label">已實現損益</span><span id="inv-realized" class="stat-value">NT$0</span></div>
+            <div class="stat"><span class="stat-label">累計股利</span><span id="inv-dividends" class="stat-value">NT$0</span></div>
+          </div>
+
+          <h3 class="invest-h">持股</h3>
+          <p id="holdings-empty" class="empty-state" hidden>還沒有投資紀錄，請在下面新增第一筆交易。</p>
+          <div class="holdings-wrap">
+            <table id="holdings-table" class="holdings-table">
+              <thead>
+                <tr>
+                  <th>股票</th>
+                  <th>持有股數</th>
+                  <th>平均成本</th>
+                  <th>現價（可修改）</th>
+                  <th>總成本</th>
+                  <th>市值</th>
+                  <th>未實現損益</th>
+                  <th>已實現損益</th>
+                  <th>累計股利</th>
+                </tr>
+              </thead>
+              <tbody id="holdings-body"></tbody>
+            </table>
+          </div>
+
+          <h3 class="invest-h" id="trade-form-title">新增交易</h3>
+          <form id="trade-form" novalidate method="post" onsubmit="return false;">
+            <div class="form-grid">
+              <div class="field">
+                <label for="st-action">類型</label>
+                <select id="st-action">
+                  <option value="buy">買進</option>
+                  <option value="sell">賣出</option>
+                  <option value="dividend">股利</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="st-date">日期</label>
+                <input id="st-date" type="date" required>
+              </div>
+              <div class="field">
+                <label for="st-symbol">股票代號</label>
+                <input id="st-symbol" type="text" list="symbol-suggestions" placeholder="例如 0050" autocomplete="off" maxlength="20">
+                <datalist id="symbol-suggestions"></datalist>
+              </div>
+              <div class="field">
+                <label for="st-name">名稱（選填）</label>
+                <input id="st-name" type="text" placeholder="例如 元大台灣50" autocomplete="off" maxlength="60">
+              </div>
+              <div class="field">
+                <label for="st-shares" id="st-shares-label">股數</label>
+                <input id="st-shares" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+              </div>
+              <div class="field">
+                <label for="st-price" id="st-price-label">單價</label>
+                <input id="st-price" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+              </div>
+              <div class="field" id="st-fee-field">
+                <label for="st-fee">手續費</label>
+                <input id="st-fee" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+              </div>
+              <div class="field" id="st-tax-field">
+                <label for="st-tax">交易稅（賣出才有）</label>
+                <input id="st-tax" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
+              </div>
+              <div class="field field-wide">
+                <label for="st-amount" id="st-amount-label">總金額</label>
+                <div class="amount-input">
+                  <span class="amount-prefix">NT$</span>
+                  <input id="st-amount" type="number" inputmode="decimal" min="0" step="any" placeholder="0" required>
+                </div>
+                <p id="st-amount-hint" class="field-hint">買進＝股數×單價＋手續費；賣出＝股數×單價－手續費－交易稅。會自動計算，也可以直接修改。</p>
+              </div>
+              <div class="field field-wide" id="st-periodic-field">
+                <label class="ri-check st-check"><input id="st-periodic" type="checkbox"> 定期定額</label>
+              </div>
+              <div class="field field-wide">
+                <label for="st-note">備註</label>
+                <input id="st-note" type="text" maxlength="200">
+              </div>
+            </div>
+            <p id="st-error" class="form-error" role="alert" hidden></p>
+            <div class="form-actions">
+              <button type="submit" id="st-submit" class="btn btn-primary">儲存交易</button>
+              <button type="button" id="st-cancel" class="btn btn-ghost" hidden>取消編輯</button>
+            </div>
+          </form>
+
+          <h3 class="invest-h">交易紀錄</h3>
+          <p id="trade-empty" class="empty-state" hidden>還沒有交易紀錄。</p>
+          <ul id="trade-list" class="trade-list"></ul>
+        </section>
       </main>
     </section>
   </div>
@@ -256,7 +359,7 @@
   </noscript>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="config.js?v=6.1"></script>
-  <script src="app.js?v=6.1"></script>
+  <script src="config.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>
