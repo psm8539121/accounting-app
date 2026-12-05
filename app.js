@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const APP_VERSION = "6";
+  const APP_VERSION = "6.1";
   const ADVANCE_TYPES = ["我代墊", "對方代墊", "對方還我", "我還對方"];
   const LOGIN_TIMEOUT_MS = 25000;
 
@@ -700,6 +700,16 @@
     }
   }
 
+  function scrollFormIntoView() {
+    const form = document.getElementById("form-panel");
+    if (!form) return;
+    const header = document.querySelector(".app-header");
+    const headerH = header ? header.getBoundingClientRect().height : 0;
+    const top = form.getBoundingClientRect().top + window.scrollY - headerH - 8;
+    window.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+    els.txAmount.focus({ preventScroll: true });
+  }
+
   function prefillFromItem(item) {
     resetTransactionForm();
     setTxType(item.type === "income" ? "income" : "expense");
@@ -710,9 +720,7 @@
     els.txPayment.value = item.payment_method || "";
     els.txNote1.value = item.name;
     setView("new");
-    const form = document.getElementById("form-panel");
-    if (form && form.scrollIntoView) form.scrollIntoView({ behavior: "smooth", block: "start" });
-    els.txAmount.focus({ preventScroll: true });
+    scrollFormIntoView();
   }
 
   async function loadRecurring() {

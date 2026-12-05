@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f3d36">
-  <meta name="app-version" content="6">
+  <meta name="app-version" content="6.1">
   <title>個人記帳</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=6.1">
 </head>
 <body>
   <div id="app">
@@ -27,7 +27,7 @@
           <p id="login-error" class="form-error" role="alert" hidden></p>
           <button type="submit" id="login-submit" class="btn btn-primary">登入</button>
         </form>
-        <p class="version-note">版本 6</p>
+        <p class="version-note">版本 6.1</p>
       </div>
     </section>
 
@@ -51,6 +51,72 @@
 
       <main class="app-main">
         <div id="view-new" class="view-stack" data-panel="new">
+        <section id="form-panel" class="panel" data-panel-part="form">
+          <h2 id="form-title">新增紀錄</h2>
+          <form id="tx-form" novalidate method="post" onsubmit="return false;">
+            <div class="form-grid">
+              <div class="field field-wide">
+                <div class="type-toggle" role="group" aria-label="記帳類型">
+                  <button type="button" id="type-expense" class="type-btn is-active" data-type="expense" aria-pressed="true">支出</button>
+                  <button type="button" id="type-income" class="type-btn" data-type="income" aria-pressed="false">收入</button>
+                </div>
+              </div>
+              <div class="field">
+                <label for="tx-date">日期</label>
+                <input id="tx-date" name="date" type="date" required>
+              </div>
+              <div class="field">
+                <label for="tx-amount">金額</label>
+                <div class="amount-input">
+                  <span class="amount-prefix">NT$</span>
+                  <input id="tx-amount" name="amount" type="number" inputmode="decimal" min="0" step="0.01" required placeholder="0">
+                </div>
+              </div>
+              <div class="field">
+                <label for="tx-category" id="tx-category-label">分類</label>
+                <select id="tx-category" name="category">
+                  <option value="">請選擇</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="tx-payment">支付方式</label>
+                <select id="tx-payment" name="payment_method">
+                  <option value="">未指定</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="tx-person">對象</label>
+                <input id="tx-person" name="person" type="text" list="person-suggestions" placeholder="可留空，或自行輸入" autocomplete="off">
+                <datalist id="person-suggestions"></datalist>
+              </div>
+              <div class="field">
+                <label for="tx-advance">代墊方向</label>
+                <select id="tx-advance" name="advance_type">
+                  <option value="">無</option>
+                  <option value="我代墊">我代墊</option>
+                  <option value="對方代墊">對方代墊</option>
+                  <option value="對方還我">對方還我</option>
+                  <option value="我還對方">我還對方</option>
+                </select>
+              </div>
+              <p id="advance-hint" class="advance-hint field-wide" hidden>代墊模式：這筆不會算進收入或支出，只會出現在「代墊結算」。需要填寫對象，分類可以不填。（例如公司報銷：對象填「公司」，先付用「我代墊」，公司還款用「對方還我」。）</p>
+              <div class="field field-wide">
+                <label for="tx-note1">備註 1</label>
+                <input id="tx-note1" name="note1" type="text" maxlength="200">
+              </div>
+              <div class="field field-wide">
+                <label for="tx-note2">備註 2</label>
+                <input id="tx-note2" name="note2" type="text" maxlength="200">
+              </div>
+            </div>
+            <p id="tx-error" class="form-error" role="alert" hidden></p>
+            <div class="form-actions">
+              <button type="submit" id="tx-submit" class="btn btn-primary">儲存</button>
+              <button type="button" id="tx-cancel" class="btn btn-ghost" hidden>取消編輯</button>
+            </div>
+          </form>
+        </section>
+
         <section id="checklist-panel" class="panel checklist-panel" aria-labelledby="checklist-title">
           <div class="panel-head">
             <div>
@@ -152,71 +218,6 @@
           </div>
         </section>
 
-        <section id="form-panel" class="panel" data-panel-part="form">
-          <h2 id="form-title">新增紀錄</h2>
-          <form id="tx-form" novalidate method="post" onsubmit="return false;">
-            <div class="form-grid">
-              <div class="field field-wide">
-                <div class="type-toggle" role="group" aria-label="記帳類型">
-                  <button type="button" id="type-expense" class="type-btn is-active" data-type="expense" aria-pressed="true">支出</button>
-                  <button type="button" id="type-income" class="type-btn" data-type="income" aria-pressed="false">收入</button>
-                </div>
-              </div>
-              <div class="field">
-                <label for="tx-date">日期</label>
-                <input id="tx-date" name="date" type="date" required>
-              </div>
-              <div class="field">
-                <label for="tx-amount">金額</label>
-                <div class="amount-input">
-                  <span class="amount-prefix">NT$</span>
-                  <input id="tx-amount" name="amount" type="number" inputmode="decimal" min="0" step="0.01" required placeholder="0">
-                </div>
-              </div>
-              <div class="field">
-                <label for="tx-category" id="tx-category-label">分類</label>
-                <select id="tx-category" name="category">
-                  <option value="">請選擇</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="tx-payment">支付方式</label>
-                <select id="tx-payment" name="payment_method">
-                  <option value="">未指定</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="tx-person">對象</label>
-                <input id="tx-person" name="person" type="text" list="person-suggestions" placeholder="可留空，或自行輸入" autocomplete="off">
-                <datalist id="person-suggestions"></datalist>
-              </div>
-              <div class="field">
-                <label for="tx-advance">代墊方向</label>
-                <select id="tx-advance" name="advance_type">
-                  <option value="">無</option>
-                  <option value="我代墊">我代墊</option>
-                  <option value="對方代墊">對方代墊</option>
-                  <option value="對方還我">對方還我</option>
-                  <option value="我還對方">我還對方</option>
-                </select>
-              </div>
-              <p id="advance-hint" class="advance-hint field-wide" hidden>代墊模式：這筆不會算進收入或支出，只會出現在「代墊結算」。需要填寫對象，分類可以不填。（例如公司報銷：對象填「公司」，先付用「我代墊」，公司還款用「對方還我」。）</p>
-              <div class="field field-wide">
-                <label for="tx-note1">備註 1</label>
-                <input id="tx-note1" name="note1" type="text" maxlength="200">
-              </div>
-              <div class="field field-wide">
-                <label for="tx-note2">備註 2</label>
-                <input id="tx-note2" name="note2" type="text" maxlength="200">
-              </div>
-            </div>
-            <p id="tx-error" class="form-error" role="alert" hidden></p>
-            <div class="form-actions">
-              <button type="submit" id="tx-submit" class="btn btn-primary">儲存</button>
-              <button type="button" id="tx-cancel" class="btn btn-ghost" hidden>取消編輯</button>
-            </div>
-          </form>
-        </section>
         </div>
 
         <section id="view-list" class="panel" data-panel="list" hidden>
@@ -255,7 +256,7 @@
   </noscript>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="config.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="config.js?v=6.1"></script>
+  <script src="app.js?v=6.1"></script>
 </body>
 </html>
