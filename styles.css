@@ -579,7 +579,20 @@ h2 { font-size: 1.2rem; }
   font-weight: 700;
   font-size: 1.05rem;
   font-variant-numeric: tabular-nums;
-  word-break: break-all;
+  white-space: nowrap;
+}
+
+@media (max-width: 520px) {
+  .month-summary-grid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .stat {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
 }
 
 .stat-income .stat-value { color: var(--positive); }
