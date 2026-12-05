@@ -495,3 +495,10 @@ h2 { font-size: 1.2rem; }
     grid-column: 2 / 4;
   }
 }
+
+.version-note {
+  margin: 1.2rem 0 0;
+  font-size: 0.75rem;
+  color: var(--muted);
+  text-align: center;
+}

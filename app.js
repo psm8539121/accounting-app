@@ -1,7 +1,19 @@
 (function () {
   "use strict";
 
+  const APP_VERSION = "4";
   const ADVANCE_TYPES = ["我代墊", "對方代墊", "對方還我", "我還對方"];
+  const LOGIN_TIMEOUT_MS = 25000;
+
+  console.log("[app] version " + APP_VERSION + " loaded");
+
+  // Hide/show with both the hidden attribute and an inline style, so a stale or
+  // overriding stylesheet can never leave the wrong view on screen.
+  function setVisible(el, visible) {
+    if (!el) return;
+    el.hidden = !visible;
+    el.style.display = visible ? "" : "none";
+  }
 
   const els = {
     loginView: document.getElementById("login-view"),
@@ -160,8 +172,8 @@
 
   function setLoggedIn(session) {
     state.session = session;
-    els.loginView.hidden = true;
-    els.appView.hidden = false;
+    setVisible(els.loginView, false);
+    setVisible(els.appView, true);
     els.userEmail.textContent = session.user && session.user.email ? session.user.email : "";
     els.txDate.value = els.txDate.value || todayISO();
     els.monthFilter.value = state.month;
@@ -174,8 +186,8 @@
     state.paymentMethods = [];
     state.transactions = [];
     state.summary = [];
-    els.appView.hidden = true;
-    els.loginView.hidden = false;
+    setVisible(els.appView, false);
+    setVisible(els.loginView, true);
     els.userEmail.textContent = "";
     els.loginForm.reset();
     resetTransactionForm();
@@ -186,7 +198,7 @@
   function setView(view) {
     state.view = view;
     Object.keys(els.panels).forEach(function (key) {
-      els.panels[key].hidden = key !== view;
+      setVisible(els.panels[key], key === view);
     });
     els.tabButtons.forEach(function (btn) {
       btn.classList.toggle("is-active", btn.dataset.view === view);
@@ -404,16 +416,26 @@
   }
 
   async function refreshAll() {
-    try {
-      await Promise.all([loadLookups(), loadTransactions(), loadSummary()]);
-    } catch (error) {
-      console.error(error);
-      // Keep the signed-in view and show a clear load error; never treat this as a login failure.
-      if (state.session) {
-        setLoggedIn(state.session);
+    const parts = [
+      ["分類與支付方式", loadLookups],
+      ["記帳紀錄", loadTransactions],
+      ["代墊結算", loadSummary],
+    ];
+    const settled = await Promise.allSettled(parts.map(function (part) { return part[1](); }));
+    const failed = [];
+    settled.forEach(function (res, i) {
+      if (res.status === "rejected") {
+        console.error("[data] failed: " + parts[i][0], res.reason);
+        failed.push(parts[i][0]);
       }
-      showBanner("資料載入失敗，請重新整理後再試。", true);
+    });
+    if (failed.length === 0) {
+      console.log("[data] loaded");
+      return;
     }
+    // Keep the signed-in view; a data problem is not a login failure.
+    if (state.session) setLoggedIn(state.session);
+    showBanner("你已登入，但「" + failed.join("、") + "」載入失敗，請重新整理頁面再試。", true);
   }
 
   // supabase-js can deadlock if other Supabase calls run inside onAuthStateChange.
@@ -486,6 +508,7 @@
       return;
     }
     showError(els.txError, "");
+    showBanner("");
     els.txSubmit.disabled = true;
     try {
       let error;
@@ -529,6 +552,18 @@
     }
   }
 
+  function withTimeout(promise, ms) {
+    return new Promise(function (resolve, reject) {
+      const timer = window.setTimeout(function () {
+        reject(new Error("login timeout"));
+      }, ms);
+      promise.then(
+        function (value) { window.clearTimeout(timer); resolve(value); },
+        function (error) { window.clearTimeout(timer); reject(error); }
+      );
+    });
+  }
+
   async function handleLogin(event) {
     event.preventDefault();
     showError(els.loginError, "");
@@ -539,24 +574,35 @@
       return;
     }
     els.loginSubmit.disabled = true;
+    els.loginSubmit.textContent = "登入中…";
+    console.log("[auth] signing in");
     try {
-      const { data, error } = await state.client.auth.signInWithPassword({
-        email: email,
-        password: password,
-      });
+      const { data, error } = await withTimeout(
+        state.client.auth.signInWithPassword({ email: email, password: password }),
+        LOGIN_TIMEOUT_MS
+      );
       if (error) throw error;
-      // Fallback: switch views from the sign-in result, not only from the auth callback.
-      if (data && data.session) {
-        setLoggedIn(data.session);
-        queueRefreshAll();
-      } else {
-        showError(els.loginError, "登入已送出，但尚未取得工作階段。請再試一次。");
+      if (!data || !data.session) {
+        showError(els.loginError, "登入已送出，但尚未取得登入狀態，請再試一次。");
+        return;
       }
+      console.log("[auth] signed in");
+      // Switch views from the sign-in result itself, not only from the auth callback.
+      setLoggedIn(data.session);
+      setView("new");
+      window.scrollTo(0, 0);
+      console.log("[view] app shown");
+      queueRefreshAll();
     } catch (error) {
-      console.error(error);
-      showError(els.loginError, authErrorMessage(error));
+      console.error("[auth] sign-in failed", error);
+      if (error && error.message === "login timeout") {
+        showError(els.loginError, "登入逾時，請檢查網路連線後再試一次。");
+      } else {
+        showError(els.loginError, authErrorMessage(error));
+      }
     } finally {
       els.loginSubmit.disabled = false;
+      els.loginSubmit.textContent = "登入";
     }
   }
 
@@ -614,11 +660,13 @@
     }
 
     bindEvents();
+    checkForNewVersion();
     els.txDate.value = todayISO();
     els.monthFilter.value = state.month;
     setView("new");
 
     state.client.auth.onAuthStateChange(function (event, session) {
+      console.log("[auth] event " + event + (session ? " (session)" : " (no session)"));
       if (session) {
         const wasLoggedOut = !els.appView || els.appView.hidden;
         setLoggedIn(session);
@@ -629,6 +677,26 @@
         setLoggedOut();
       }
     });
+  }
+
+  // If the browser served a stale page, tell the user and offer a clean reload.
+  async function checkForNewVersion() {
+    try {
+      const res = await fetch("index.html?t=" + Date.now(), { cache: "no-store" });
+      if (!res.ok) return;
+      const html = await res.text();
+      const match = html.match(/<meta name="app-version" content="([^"]+)"/);
+      const loaded = document.querySelector('meta[name="app-version"]');
+      if (match && (!loaded || match[1] !== loaded.content)) {
+        showBanner("網站有新版本，請按這裡重新載入。", true);
+        els.banner.style.cursor = "pointer";
+        els.banner.addEventListener("click", function () {
+          window.location.href = window.location.pathname + "?r=" + Date.now();
+        });
+      }
+    } catch (error) {
+      console.warn("[app] version check skipped", error);
+    }
   }
 
   if (document.readyState === "loading") {
