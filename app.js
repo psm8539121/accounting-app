@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const APP_VERSION = "7";
+  const APP_VERSION = "7.1";
   const ADVANCE_TYPES = ["我代墊", "對方代墊", "對方還我", "我還對方"];
   const LOGIN_TIMEOUT_MS = 25000;
 
@@ -112,10 +112,13 @@
     stPriceLabel: document.getElementById("st-price-label"),
     stFee: document.getElementById("st-fee"),
     stFeeField: document.getElementById("st-fee-field"),
+    stFeeMode: document.getElementById("st-fee-mode"),
     stTax: document.getElementById("st-tax"),
     stTaxField: document.getElementById("st-tax-field"),
+    stTaxMode: document.getElementById("st-tax-mode"),
     stAmount: document.getElementById("st-amount"),
     stAmountLabel: document.getElementById("st-amount-label"),
+    stAmountMode: document.getElementById("st-amount-mode"),
     stAmountHint: document.getElementById("st-amount-hint"),
     stPeriodic: document.getElementById("st-periodic"),
     stPeriodicField: document.getElementById("st-periodic-field"),
@@ -149,6 +152,9 @@
     holdings: [],
     editingTradeId: null,
     tradeAmountDirty: false,
+    tradeFeeDirty: false,
+    tradeTaxDirty: false,
+    tradeEditFrozen: false,
   };
 
   function currentMonth() {
@@ -1080,51 +1086,129 @@
     return n > 0 ? "is-positive" : n < 0 ? "is-negative" : "";
   }
 
+  // Mega Securities (兆豐證券) fee schedule, matching the user's four 0050 trades.
+  const FEE_RATE = 0.001425;
+  const ODD_LOT_MIN_FEE = 1;
+  const BOARD_LOT_MIN_FEE = 20;
+  const ETF_TAX_RATE = 0.001;
+  const STOCK_TAX_RATE = 0.003;
+
+  function floorNum(value) {
+    if (!Number.isFinite(value) || value <= 0) return 0;
+    return Math.floor(value + 1e-9);
+  }
+
+  function isEtfSymbol(symbol) {
+    return /^00/.test(String(symbol || "").trim());
+  }
+
+  function estimateGross(shares, price) {
+    if (!Number.isFinite(shares) || !Number.isFinite(price) || shares <= 0 || price < 0) return null;
+    return floorNum(shares * price);
+  }
+
+  function estimateFee(shares, price) {
+    if (!Number.isFinite(shares) || !Number.isFinite(price) || shares <= 0 || price < 0) return null;
+    const raw = floorNum(shares * price * FEE_RATE);
+    const min = shares < 1000 ? ODD_LOT_MIN_FEE : BOARD_LOT_MIN_FEE;
+    return Math.max(min, raw);
+  }
+
+  function estimateTax(action, symbol, shares, price) {
+    if (action !== "sell") return 0;
+    if (!Number.isFinite(shares) || !Number.isFinite(price) || shares <= 0 || price < 0) return null;
+    const rate = isEtfSymbol(symbol) ? ETF_TAX_RATE : STOCK_TAX_RATE;
+    return floorNum(shares * price * rate);
+  }
+
   // Suggested total cash for a trade; null when it cannot be computed yet.
+  // Buy = floor(price×shares) + fee; sell = floor(price×shares) − fee − tax.
   function computeTradeAmount(action, shares, price, fee, tax) {
     if (action === "dividend") return null;
-    if (!Number.isFinite(shares) || !Number.isFinite(price) || shares <= 0) return null;
-    const gross = round2(shares * price);
+    const gross = estimateGross(shares, price);
+    if (gross === null) return null;
     const f = Number.isFinite(fee) ? fee : 0;
     const t = Number.isFinite(tax) ? tax : 0;
-    return action === "sell" ? round2(gross - f - t) : round2(gross + f);
+    const amount = action === "sell" ? gross - f - t : gross + f;
+    return amount >= 0 ? amount : 0;
+  }
+
+  function setEstimateMode(el, dirty) {
+    if (!el) return;
+    el.textContent = dirty ? "手動" : "試算";
+    el.classList.toggle("is-auto", !dirty);
+    el.classList.toggle("is-manual", dirty);
+  }
+
+  function updateEstimateLabels() {
+    setEstimateMode(els.stFeeMode, state.tradeFeeDirty);
+    setEstimateMode(els.stTaxMode, state.tradeTaxDirty);
+    setEstimateMode(els.stAmountMode, state.tradeAmountDirty);
   }
 
   function updateTradeFormMode() {
     const action = els.stAction.value;
     const dividend = action === "dividend";
     els.stSharesLabel.textContent = dividend ? "股數（選填）" : "股數";
-    els.stPriceLabel.textContent = dividend ? "每股股利（選填）" : "單價";
-    els.stAmountLabel.textContent = dividend ? "收到的股利金額" : action === "sell" ? "實收金額" : "實付金額";
+    const amountKind = dividend ? "收到的股利金額" : action === "sell" ? "實收金額" : "實付金額";
+    const mode = els.stAmountMode;
+    els.stAmountLabel.textContent = amountKind + " ";
+    if (mode) els.stAmountLabel.appendChild(mode);
     setVisible(els.stFeeField, !dividend);
     setVisible(els.stTaxField, action === "sell");
     setVisible(els.stPeriodicField, action === "buy");
     setVisible(els.stAmountHint, !dividend);
     if (dividend) els.stPeriodic.checked = false;
-    if (action !== "sell") els.stTax.value = "";
-    if (dividend) els.stFee.value = "";
+    if (action !== "sell" && !state.tradeEditFrozen) els.stTax.value = "";
+    if (dividend && !state.tradeEditFrozen) els.stFee.value = "";
   }
 
-  function autoFillTradeAmount() {
-    if (state.tradeAmountDirty) return;
-    const amount = computeTradeAmount(
-      els.stAction.value,
-      numOrNull(els.stShares.value),
-      numOrNull(els.stPrice.value),
-      numOrNull(els.stFee.value),
-      numOrNull(els.stTax.value)
-    );
-    els.stAmount.value = amount === null || !(amount >= 0) ? "" : String(amount);
+  function autoFillTradeEstimates() {
+    const action = els.stAction.value;
+    const shares = numOrNull(els.stShares.value);
+    const price = numOrNull(els.stPrice.value);
+    const symbol = els.stSymbol.value;
+    if (!state.tradeEditFrozen && !state.tradeFeeDirty) {
+      if (action === "dividend") {
+        els.stFee.value = "";
+      } else {
+        const fee = estimateFee(shares, price);
+        els.stFee.value = fee === null ? "" : String(fee);
+      }
+    }
+    if (!state.tradeEditFrozen && !state.tradeTaxDirty) {
+      if (action !== "sell") {
+        els.stTax.value = "";
+      } else {
+        const tax = estimateTax(action, symbol, shares, price);
+        els.stTax.value = tax === null ? "" : String(tax);
+      }
+    }
+    if (!state.tradeEditFrozen && !state.tradeAmountDirty) {
+      const amount = computeTradeAmount(
+        action,
+        shares,
+        price,
+        numOrNull(els.stFee.value),
+        numOrNull(els.stTax.value)
+      );
+      els.stAmount.value = amount === null || !(amount >= 0) ? "" : String(amount);
+    }
+    updateEstimateLabels();
   }
 
   function resetTradeForm() {
     state.editingTradeId = null;
     state.tradeAmountDirty = false;
+    state.tradeFeeDirty = false;
+    state.tradeTaxDirty = false;
+    state.tradeEditFrozen = false;
     els.tradeForm.reset();
     els.stDate.value = todayISO();
     els.stAction.value = "buy";
     els.stPeriodic.checked = false;
     updateTradeFormMode();
+    autoFillTradeEstimates();
     els.tradeFormTitle.textContent = "新增交易";
     els.stSubmit.textContent = "儲存交易";
     els.stCancel.hidden = true;
@@ -1457,7 +1541,11 @@
 
   function startEditTrade(t) {
     state.editingTradeId = t.id;
-    state.tradeAmountDirty = true; // keep the saved amount exactly as stored
+    // Keep stored fee, tax and amount until the user changes shares or price.
+    state.tradeEditFrozen = true;
+    state.tradeFeeDirty = true;
+    state.tradeTaxDirty = true;
+    state.tradeAmountDirty = true;
     els.stAction.value = t.action;
     updateTradeFormMode();
     els.stDate.value = t.date;
@@ -1465,11 +1553,12 @@
     els.stName.value = t.name || "";
     els.stShares.value = t.shares === null || t.shares === undefined ? "" : Number(t.shares);
     els.stPrice.value = t.price === null || t.price === undefined ? "" : Number(t.price);
-    els.stFee.value = Number(t.fee) ? Number(t.fee) : "";
-    els.stTax.value = Number(t.tax) ? Number(t.tax) : "";
+    els.stFee.value = t.fee === null || t.fee === undefined ? "" : String(Number(t.fee));
+    els.stTax.value = t.tax === null || t.tax === undefined ? "" : String(Number(t.tax));
     els.stAmount.value = Number(t.amount);
     els.stPeriodic.checked = Boolean(t.is_periodic);
     els.stNote.value = t.note || "";
+    updateEstimateLabels();
     els.tradeFormTitle.textContent = "編輯交易";
     els.stSubmit.textContent = "儲存變更";
     els.stCancel.hidden = false;
@@ -1720,18 +1809,63 @@
     els.stCancel.addEventListener("click", resetTradeForm);
     els.stAction.addEventListener("change", function () {
       updateTradeFormMode();
-      autoFillTradeAmount();
+      autoFillTradeEstimates();
     });
-    [els.stShares, els.stPrice, els.stFee, els.stTax].forEach(function (input) {
-      input.addEventListener("input", autoFillTradeAmount);
+    [els.stShares, els.stPrice].forEach(function (input) {
+      input.addEventListener("input", function () {
+        // Changing shares or price re-enables estimates, including in edit mode.
+        state.tradeEditFrozen = false;
+        state.tradeFeeDirty = false;
+        state.tradeTaxDirty = false;
+        state.tradeAmountDirty = false;
+        autoFillTradeEstimates();
+      });
+    });
+    els.stFee.addEventListener("input", function () {
+      state.tradeFeeDirty = els.stFee.value.trim() !== "";
+      if (!state.tradeFeeDirty) autoFillTradeEstimates();
+      else {
+        if (!state.tradeAmountDirty && !state.tradeEditFrozen) {
+          const amount = computeTradeAmount(
+            els.stAction.value,
+            numOrNull(els.stShares.value),
+            numOrNull(els.stPrice.value),
+            numOrNull(els.stFee.value),
+            numOrNull(els.stTax.value)
+          );
+          els.stAmount.value = amount === null || !(amount >= 0) ? "" : String(amount);
+        }
+        updateEstimateLabels();
+      }
+    });
+    els.stTax.addEventListener("input", function () {
+      state.tradeTaxDirty = els.stTax.value.trim() !== "";
+      if (!state.tradeTaxDirty) autoFillTradeEstimates();
+      else {
+        if (!state.tradeAmountDirty && !state.tradeEditFrozen) {
+          const amount = computeTradeAmount(
+            els.stAction.value,
+            numOrNull(els.stShares.value),
+            numOrNull(els.stPrice.value),
+            numOrNull(els.stFee.value),
+            numOrNull(els.stTax.value)
+          );
+          els.stAmount.value = amount === null || !(amount >= 0) ? "" : String(amount);
+        }
+        updateEstimateLabels();
+      }
     });
     els.stAmount.addEventListener("input", function () {
       // A typed amount stops auto-calculation; clearing the field turns it back on.
       state.tradeAmountDirty = els.stAmount.value.trim() !== "";
-      if (!state.tradeAmountDirty) autoFillTradeAmount();
+      if (!state.tradeAmountDirty) autoFillTradeEstimates();
+      else updateEstimateLabels();
     });
     els.stSymbol.addEventListener("change", function () {
       if (!els.stName.value.trim()) els.stName.value = knownName(els.stSymbol.value);
+    });
+    els.stSymbol.addEventListener("input", function () {
+      autoFillTradeEstimates();
     });
     els.checklistMonth.addEventListener("change", function () {
       changeChecklistMonth(els.checklistMonth.value);
@@ -1850,5 +1984,11 @@
     findMatches: findMatches,
     itemStatus: itemStatus,
     computeTradeAmount: computeTradeAmount,
+    estimateFee: estimateFee,
+    estimateTax: estimateTax,
+    estimateGross: estimateGross,
+    FEE_RATE: FEE_RATE,
+    ODD_LOT_MIN_FEE: ODD_LOT_MIN_FEE,
+    BOARD_LOT_MIN_FEE: BOARD_LOT_MIN_FEE,
   };
 })();

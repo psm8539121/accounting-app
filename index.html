@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f3d36">
-  <meta name="app-version" content="7">
+  <meta name="app-version" content="7.1">
   <title>個人記帳</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="styles.css?v=7.1">
 </head>
 <body>
   <div id="app">
@@ -27,7 +27,7 @@
           <p id="login-error" class="form-error" role="alert" hidden></p>
           <button type="submit" id="login-submit" class="btn btn-primary">登入</button>
         </form>
-        <p class="version-note">版本 7</p>
+        <p class="version-note">版本 7.1</p>
       </div>
     </section>
 
@@ -316,20 +316,20 @@
                 <input id="st-price" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
               </div>
               <div class="field" id="st-fee-field">
-                <label for="st-fee">手續費</label>
+                <label for="st-fee">手續費 <span id="st-fee-mode" class="estimate-mode is-auto">試算</span></label>
                 <input id="st-fee" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
               </div>
               <div class="field" id="st-tax-field">
-                <label for="st-tax">交易稅（賣出才有）</label>
+                <label for="st-tax">交易稅（賣出才有） <span id="st-tax-mode" class="estimate-mode is-auto">試算</span></label>
                 <input id="st-tax" type="number" inputmode="decimal" min="0" step="any" placeholder="0">
               </div>
               <div class="field field-wide">
-                <label for="st-amount" id="st-amount-label">總金額</label>
+                <label for="st-amount" id="st-amount-label">總金額 <span id="st-amount-mode" class="estimate-mode is-auto">試算</span></label>
                 <div class="amount-input">
                   <span class="amount-prefix">NT$</span>
                   <input id="st-amount" type="number" inputmode="decimal" min="0" step="any" placeholder="0" required>
                 </div>
-                <p id="st-amount-hint" class="field-hint">買進＝股數×單價＋手續費；賣出＝股數×單價－手續費－交易稅。會自動計算，也可以直接修改。</p>
+                <p id="st-amount-hint" class="field-hint">買進＝無條件捨去（單價×股數）＋手續費；賣出再扣手續費和交易稅。手續費依兆豐證券費率試算（0.1425%，零股最低 1 元、整股最低 20 元），也可以自己改。</p>
               </div>
               <div class="field field-wide" id="st-periodic-field">
                 <label class="ri-check st-check"><input id="st-periodic" type="checkbox"> 定期定額</label>
@@ -359,7 +359,7 @@
   </noscript>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="config.js?v=7"></script>
-  <script src="app.js?v=7"></script>
+  <script src="config.js?v=7.1"></script>
+  <script src="app.js?v=7.1"></script>
 </body>
 </html>
