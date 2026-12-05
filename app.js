@@ -1,6 +1,11 @@
 (function () {
   "use strict";
 
+  // Personal accounting SPA. Loaded as a plain script on GitHub Pages
+  // (no bundler). Talks to Supabase with the publishable key in config.js.
+  // After login, data loading is always deferred (see queueRefreshAll)
+  // because awaiting other Supabase calls inside onAuthStateChange can
+  // deadlock supabase-js.
   const APP_VERSION = "7.1";
   const ADVANCE_TYPES = ["我代墊", "對方代墊", "對方還我", "我還對方"];
   const LOGIN_TIMEOUT_MS = 25000;
@@ -596,6 +601,11 @@
   // 本月固定項目 (monthly recurring-items checklist)
   // ---------------------------------------------------------------------------
 
+  // ----- Monthly fixed-item checklist ------------------------------------
+  // Statuses: 已記 (a matching transaction exists), 未記 (due later this
+  // month), 已過期 (due day has passed with no match), 本月不用 (every_n_months
+  // says this month is skipped). Matching is explained on findMatches().
+
   function parseYearMonth(ym) {
     const parts = String(ym || "").split("-").map(Number);
     return { year: parts[0], month: parts[1] };
@@ -630,6 +640,12 @@
   }
 
   // Returns every transaction (already limited to the month) that counts as this item.
+  // A row matches if any one of these is true (exclude_keywords always win):
+  //   1. note1 or note2 contains a match_keyword (case-insensitive);
+  //   2. the category equals match_category (used for 薪資);
+  //   3. fallback: notes are empty, category (and payment method, if set)
+  //      match the item, and the amount is within fallback_amount_min/max.
+  // Advance rows are ignored. One match is enough to mark the item 已記.
   function findMatches(item, txs) {
     const found = [];
     const hasFallback = item.fallback_amount_min != null || item.fallback_amount_max != null;
@@ -1051,6 +1067,11 @@
   // the transactions table or the monthly income/expense totals.
   // ---------------------------------------------------------------------------
 
+  // ----- Investment tab ---------------------------------------------------
+  // Stock buys are not expenses and dividends are not income; they live in
+  // stock_trades, not transactions. Holdings use the moving-average cost
+  // method (see the stock_holdings view). "本月投入投資" is buys minus sells.
+
   const ACTION_LABEL = { buy: "買進", sell: "賣出", dividend: "股利" };
 
   function round2(value) {
@@ -1086,7 +1107,17 @@
     return n > 0 ? "is-positive" : n < 0 ? "is-negative" : "";
   }
 
-  // Mega Securities (兆豐證券) fee schedule, matching the user's four 0050 trades.
+  // Mega Securities (兆豐證券) fee and tax estimates used by the trade form.
+  // Edit these constants if the broker schedule changes; then bump APP_VERSION
+  // and the ?v= query / <meta name="app-version"> in index.html.
+  // Fee: floor(price × shares × FEE_RATE), then at least ODD_LOT_MIN_FEE when
+  // shares < 1000, or BOARD_LOT_MIN_FEE when shares >= 1000.
+  // Sell tax: floor(price × shares × rate); rate is ETF_TAX_RATE when the
+  // symbol starts with "00", otherwise STOCK_TAX_RATE. Buys and dividends
+  // have no tax. Amount: buy = floor(price×shares)+fee; sell = floor(price×
+  // shares)−fee−tax. Clearing a field restores auto-fill (試算); a typed
+  // value is kept (手動). While editing a saved trade, stored numbers stay
+  // until shares or price change (see tradeEditFrozen).
   const FEE_RATE = 0.001425;
   const ODD_LOT_MIN_FEE = 1;
   const BOARD_LOT_MIN_FEE = 20;
@@ -1133,6 +1164,8 @@
     return amount >= 0 ? amount : 0;
   }
 
+  // Labels next to fee / tax / amount: 試算 means the value was auto-filled;
+  // 手動 means the user typed (or cleared then typed) a value.
   function setEstimateMode(el, dirty) {
     if (!el) return;
     el.textContent = dirty ? "手動" : "試算";
@@ -1163,6 +1196,9 @@
     if (dividend && !state.tradeEditFrozen) els.stFee.value = "";
   }
 
+  // Fill fee, tax and amount from the estimator unless the field is dirty
+  // (user-edited) or tradeEditFrozen (editing an existing trade and shares /
+  // price have not changed yet).
   function autoFillTradeEstimates() {
     const action = els.stAction.value;
     const shares = numOrNull(els.stShares.value);
@@ -1945,7 +1981,9 @@
     });
   }
 
-  // If the browser served a stale page, tell the user and offer a clean reload.
+  // GitHub Pages may cache index.html (Cache-Control max-age=600). Compare
+  // a no-store fetch of index.html against the in-memory <meta name="app-version">
+  // and offer a hard reload when they differ. Assets are cache-busted with ?v=.
   async function checkForNewVersion() {
     try {
       const res = await fetch("index.html?t=" + Date.now(), { cache: "no-store" });

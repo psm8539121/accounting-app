@@ -63,7 +63,10 @@ h2 { font-size: 1.2rem; }
   min-height: 100dvh;
 }
 
-/* Author display rules (e.g. .login-view { display: grid }) would otherwise override the hidden attribute. */
+/* Author display rules (e.g. .login-view { display: grid }) would otherwise
+   override the hidden attribute and leave the login view on screen after
+   sign-in. Keep this !important rule; setVisible() in app.js also sets an
+   inline display style as a second line of defense. */
 [hidden] {
   display: none !important;
 }
@@ -230,6 +233,7 @@ h2 { font-size: 1.2rem; }
   border-color: rgba(246, 241, 231, 0.28);
 }
 
+/* Four tabs: 記一筆, 紀錄, 代墊結算, 投資. */
 .tab-nav {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
