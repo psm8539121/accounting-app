@@ -408,8 +408,25 @@
       await Promise.all([loadLookups(), loadTransactions(), loadSummary()]);
     } catch (error) {
       console.error(error);
+      // Keep the signed-in view and show a clear load error; never treat this as a login failure.
+      if (state.session) {
+        setLoggedIn(state.session);
+      }
       showBanner("資料載入失敗，請重新整理後再試。", true);
     }
+  }
+
+  // supabase-js can deadlock if other Supabase calls run inside onAuthStateChange.
+  // Defer data loading so the auth callback can finish first.
+  let refreshTimer = null;
+  function queueRefreshAll() {
+    if (refreshTimer !== null) {
+      window.clearTimeout(refreshTimer);
+    }
+    refreshTimer = window.setTimeout(function () {
+      refreshTimer = null;
+      refreshAll();
+    }, 0);
   }
 
   function resetTransactionForm() {
@@ -523,8 +540,18 @@
     }
     els.loginSubmit.disabled = true;
     try {
-      const { error } = await state.client.auth.signInWithPassword({ email: email, password: password });
+      const { data, error } = await state.client.auth.signInWithPassword({
+        email: email,
+        password: password,
+      });
       if (error) throw error;
+      // Fallback: switch views from the sign-in result, not only from the auth callback.
+      if (data && data.session) {
+        setLoggedIn(data.session);
+        queueRefreshAll();
+      } else {
+        showError(els.loginError, "登入已送出，但尚未取得工作階段。請再試一次。");
+      }
     } catch (error) {
       console.error(error);
       showError(els.loginError, authErrorMessage(error));
@@ -596,7 +623,7 @@
         const wasLoggedOut = !els.appView || els.appView.hidden;
         setLoggedIn(session);
         if (event === "SIGNED_IN" || event === "INITIAL_SESSION" || wasLoggedOut) {
-          refreshAll();
+          queueRefreshAll();
         }
       } else {
         setLoggedOut();
