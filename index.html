@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f3d36">
-  <meta name="app-version" content="5">
+  <meta name="app-version" content="6">
   <title>個人記帳</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=5.1">
+  <link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
   <div id="app">
@@ -27,7 +27,7 @@
           <p id="login-error" class="form-error" role="alert" hidden></p>
           <button type="submit" id="login-submit" class="btn btn-primary">登入</button>
         </form>
-        <p class="version-note">版本 5</p>
+        <p class="version-note">版本 6</p>
       </div>
     </section>
 
@@ -50,7 +50,109 @@
       <p id="app-banner" class="app-banner" role="status" hidden></p>
 
       <main class="app-main">
-        <section id="view-new" class="panel" data-panel="new">
+        <div id="view-new" class="view-stack" data-panel="new">
+        <section id="checklist-panel" class="panel checklist-panel" aria-labelledby="checklist-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="checklist-title">本月固定項目</h2>
+              <p id="checklist-summary" class="checklist-summary" aria-live="polite"></p>
+            </div>
+            <div class="month-filter">
+              <label for="checklist-month">月份</label>
+              <input id="checklist-month" type="month">
+              <button type="button" id="checklist-today" class="btn btn-tiny">本月</button>
+            </div>
+          </div>
+          <p id="checklist-empty" class="empty-state" hidden>還沒有固定項目，請按下面的「管理固定項目」新增。</p>
+          <ul id="checklist-list" class="checklist-list"></ul>
+          <div class="checklist-footer">
+            <button type="button" id="recurring-manage-toggle" class="btn btn-ghost" aria-expanded="false" aria-controls="recurring-manage">管理固定項目</button>
+          </div>
+
+          <div id="recurring-manage" class="recurring-manage" hidden>
+            <div class="recurring-manage-head">
+              <h3>管理固定項目</h3>
+              <button type="button" id="recurring-add-btn" class="btn btn-tiny">新增項目</button>
+            </div>
+            <ul id="recurring-list" class="recurring-list"></ul>
+
+            <form id="recurring-form" class="recurring-form" novalidate method="post" onsubmit="return false;" hidden>
+              <h3 id="recurring-form-title">新增固定項目</h3>
+              <div class="form-grid">
+                <div class="field field-wide">
+                  <label for="ri-name">名稱</label>
+                  <input id="ri-name" type="text" maxlength="60" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label for="ri-type">類型</label>
+                  <select id="ri-type">
+                    <option value="expense">支出</option>
+                    <option value="income">收入</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="ri-category">分類</label>
+                  <select id="ri-category"></select>
+                </div>
+                <div class="field">
+                  <label for="ri-payment">支付方式</label>
+                  <select id="ri-payment"></select>
+                </div>
+                <div class="field">
+                  <label for="ri-amount">預計金額（選填）</label>
+                  <input id="ri-amount" type="number" inputmode="decimal" min="0" step="0.01" placeholder="例如 8200">
+                </div>
+                <div class="field">
+                  <label for="ri-due-day">每月幾號（1–31）</label>
+                  <input id="ri-due-day" type="number" inputmode="numeric" min="1" max="31" step="1">
+                </div>
+                <div class="field">
+                  <label for="ri-every">多久一次（幾個月）</label>
+                  <input id="ri-every" type="number" inputmode="numeric" min="1" max="12" step="1" value="1">
+                </div>
+                <div class="field" id="ri-anchor-field" hidden>
+                  <label for="ri-anchor">哪個月要繳（每隔幾個月的起算月）</label>
+                  <input id="ri-anchor" type="month">
+                </div>
+                <div class="field field-wide">
+                  <label for="ri-keywords">比對關鍵字（備註含其中一個就算已記，用逗號分隔）</label>
+                  <input id="ri-keywords" type="text" placeholder="例如 房租" autocomplete="off">
+                </div>
+                <div class="field field-wide">
+                  <label for="ri-exclude">排除關鍵字（備註含這些就不算，用逗號分隔，選填）</label>
+                  <input id="ri-exclude" type="text" placeholder="例如 旅平" autocomplete="off">
+                </div>
+                <div class="field field-wide">
+                  <label for="ri-match-category">只用分類比對（選填，例如薪資不需要備註）</label>
+                  <select id="ri-match-category"></select>
+                </div>
+                <div class="field">
+                  <label for="ri-fallback-min">備用金額下限（選填）</label>
+                  <input id="ri-fallback-min" type="number" inputmode="decimal" min="0" step="0.01">
+                </div>
+                <div class="field">
+                  <label for="ri-fallback-max">備用金額上限（選填）</label>
+                  <input id="ri-fallback-max" type="number" inputmode="decimal" min="0" step="0.01">
+                </div>
+                <p class="panel-help field-wide ri-hint">備用金額：沒寫備註、分類和支付方式相同、金額落在範圍內的紀錄，也算已記。</p>
+                <div class="field">
+                  <label for="ri-sort">排序（數字小的在前）</label>
+                  <input id="ri-sort" type="number" inputmode="numeric" step="1" value="100">
+                </div>
+                <div class="field ri-active-field">
+                  <label class="ri-check"><input id="ri-active" type="checkbox" checked> 啟用這個項目</label>
+                </div>
+              </div>
+              <p id="ri-error" class="form-error" role="alert" hidden></p>
+              <div class="form-actions">
+                <button type="submit" id="ri-submit" class="btn btn-primary">儲存項目</button>
+                <button type="button" id="ri-cancel" class="btn btn-ghost">取消</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <section id="form-panel" class="panel" data-panel-part="form">
           <h2 id="form-title">新增紀錄</h2>
           <form id="tx-form" novalidate method="post" onsubmit="return false;">
             <div class="form-grid">
@@ -115,6 +217,7 @@
             </div>
           </form>
         </section>
+        </div>
 
         <section id="view-list" class="panel" data-panel="list" hidden>
           <div class="panel-head">
@@ -152,7 +255,7 @@
   </noscript>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="config.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="config.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

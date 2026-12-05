@@ -617,3 +617,152 @@ h2 { font-size: 1.2rem; }
 .tag-income { background: var(--teal-soft); color: var(--positive); }
 
 .tx-item.is-advance { border-left: 3px solid #e2c48a; padding-left: 10px; }
+
+/* ===== v6: 本月固定項目 ===== */
+.view-stack {
+  display: grid;
+  gap: 16px;
+}
+
+.checklist-panel h2 { margin-bottom: 0.2rem; }
+.checklist-panel h3 { margin: 0; font-size: 1rem; }
+
+.checklist-summary {
+  margin: 0;
+  font-size: 0.86rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.checklist-summary .is-overdue { color: var(--danger); font-weight: 700; }
+
+.checklist-list,
+.recurring-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.check-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "main actions"
+    "detail actions";
+  align-items: center;
+  gap: 2px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.check-item.is-done { border-left-color: var(--positive); }
+.check-item.is-pending { border-left-color: #c9b98c; }
+.check-item.is-overdue { border-left-color: var(--danger); background: var(--danger-soft); }
+.check-item.is-skip { border-left-color: var(--line); background: #faf7f0; color: var(--muted); }
+
+.check-main {
+  grid-area: main;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.check-name { font-weight: 700; }
+
+.check-badge {
+  display: inline-block;
+  padding: 1px 10px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.check-badge.is-done { background: var(--teal-soft); color: var(--positive); }
+.check-badge.is-pending { background: #f6ecd6; color: var(--gold); }
+.check-badge.is-overdue { background: var(--danger); color: #fff; }
+.check-badge.is-skip { background: #ece6d8; color: var(--muted); }
+
+.check-detail {
+  grid-area: detail;
+  font-size: 0.86rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.check-item.is-overdue .check-detail { color: var(--danger); }
+
+.check-actions { grid-area: actions; }
+
+.check-add { white-space: nowrap; min-height: 40px; padding: 0.4rem 0.95rem; }
+
+.checklist-footer { margin-top: 12px; }
+
+.recurring-manage {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--line);
+  display: grid;
+  gap: 12px;
+}
+
+.recurring-manage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.recurring-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.recurring-row.is-inactive { opacity: 0.6; }
+
+.recurring-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.recurring-info span { font-size: 0.82rem; color: var(--muted); }
+
+.recurring-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.recurring-form {
+  padding: 14px 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fbf9f2;
+}
+
+.recurring-form .form-grid { margin-top: 6px; }
+.ri-hint { margin: 0.3rem 0 0; font-size: 0.82rem; }
+.field .ri-check { display: flex; align-items: center; gap: 8px; margin-top: 1.2rem; font-size: 0.95rem; color: var(--ink); }
+.field .ri-check input { width: 20px; height: 20px; margin: 0; min-height: 0; padding: 0; }
+
+@media (max-width: 520px) {
+  .check-item {
+    grid-template-columns: 1fr;
+    grid-template-areas:
+      "main"
+      "detail"
+      "actions";
+  }
+  .check-actions { justify-self: start; margin-top: 4px; }
+  .check-add { width: 100%; }
+}

@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const APP_VERSION = "5";
+  const APP_VERSION = "6";
   const ADVANCE_TYPES = ["我代墊", "對方代墊", "對方還我", "我還對方"];
   const LOGIN_TIMEOUT_MS = 25000;
 
@@ -59,6 +59,36 @@
     txList: document.getElementById("tx-list"),
     advanceEmpty: document.getElementById("advance-empty"),
     advanceList: document.getElementById("advance-list"),
+    checklistMonth: document.getElementById("checklist-month"),
+    checklistToday: document.getElementById("checklist-today"),
+    checklistSummary: document.getElementById("checklist-summary"),
+    checklistEmpty: document.getElementById("checklist-empty"),
+    checklistList: document.getElementById("checklist-list"),
+    recurringManageToggle: document.getElementById("recurring-manage-toggle"),
+    recurringManage: document.getElementById("recurring-manage"),
+    recurringAddBtn: document.getElementById("recurring-add-btn"),
+    recurringList: document.getElementById("recurring-list"),
+    riForm: document.getElementById("recurring-form"),
+    riFormTitle: document.getElementById("recurring-form-title"),
+    riName: document.getElementById("ri-name"),
+    riType: document.getElementById("ri-type"),
+    riCategory: document.getElementById("ri-category"),
+    riPayment: document.getElementById("ri-payment"),
+    riAmount: document.getElementById("ri-amount"),
+    riDueDay: document.getElementById("ri-due-day"),
+    riEvery: document.getElementById("ri-every"),
+    riAnchorField: document.getElementById("ri-anchor-field"),
+    riAnchor: document.getElementById("ri-anchor"),
+    riKeywords: document.getElementById("ri-keywords"),
+    riExclude: document.getElementById("ri-exclude"),
+    riMatchCategory: document.getElementById("ri-match-category"),
+    riFallbackMin: document.getElementById("ri-fallback-min"),
+    riFallbackMax: document.getElementById("ri-fallback-max"),
+    riSort: document.getElementById("ri-sort"),
+    riActive: document.getElementById("ri-active"),
+    riError: document.getElementById("ri-error"),
+    riSubmit: document.getElementById("ri-submit"),
+    riCancel: document.getElementById("ri-cancel"),
   };
 
   const state = {
@@ -75,6 +105,10 @@
     summary: [],
     txType: "expense",
     monthly: { income: 0, expense: 0, balance: 0 },
+    checklistMonth: currentMonth(),
+    checklistTx: [],
+    recurring: [],
+    editingRecurringId: null,
   };
 
   function currentMonth() {
@@ -196,6 +230,11 @@
     state.paymentMethods = [];
     state.transactions = [];
     state.summary = [];
+    state.recurring = [];
+    state.checklistTx = [];
+    state.checklistMonth = currentMonth();
+    els.checklistMonth.value = state.checklistMonth;
+    setManageOpen(false);
     setVisible(els.appView, false);
     setVisible(els.loginView, true);
     els.userEmail.textContent = "";
@@ -498,12 +537,458 @@
     renderMonthly();
   }
 
+  // ---------------------------------------------------------------------------
+  // 本月固定項目 (monthly recurring-items checklist)
+  // ---------------------------------------------------------------------------
+
+  function parseYearMonth(ym) {
+    const parts = String(ym || "").split("-").map(Number);
+    return { year: parts[0], month: parts[1] };
+  }
+
+  function daysInMonth(ym) {
+    const p = parseYearMonth(ym);
+    return new Date(p.year, p.month, 0).getDate();
+  }
+
+  // Is the item due in this month? Monthly items always are; every-N-month items
+  // are due in the anchor month and every N months from it (before and after).
+  function isDueMonth(item, ym) {
+    const n = Number(item.every_n_months) || 1;
+    if (n <= 1) return true;
+    if (!item.anchor_month) return true;
+    const a = parseYearMonth(String(item.anchor_month).slice(0, 7));
+    const p = parseYearMonth(ym);
+    const diff = (p.year * 12 + p.month) - (a.year * 12 + a.month);
+    return ((diff % n) + n) % n === 0;
+  }
+
+  function noteText(tx) {
+    return ((tx.note1 || "") + " " + (tx.note2 || "")).toLowerCase();
+  }
+
+  function hasKeyword(text, keywords) {
+    return (keywords || []).some(function (k) {
+      const key = String(k || "").trim().toLowerCase();
+      return key !== "" && text.indexOf(key) >= 0;
+    });
+  }
+
+  // Returns every transaction (already limited to the month) that counts as this item.
+  function findMatches(item, txs) {
+    const found = [];
+    const hasFallback = item.fallback_amount_min != null || item.fallback_amount_max != null;
+    (txs || []).forEach(function (tx) {
+      if (tx.advance_type) return;
+      const text = noteText(tx);
+      if (hasKeyword(text, item.exclude_keywords)) return;
+      let ok = false;
+      if (hasKeyword(text, item.match_keywords)) ok = true;
+      if (!ok && item.match_category && tx.category === item.match_category) ok = true;
+      if (!ok && hasFallback && text.trim() === "") {
+        const amount = Number(tx.amount);
+        const min = item.fallback_amount_min != null ? Number(item.fallback_amount_min) : -Infinity;
+        const max = item.fallback_amount_max != null ? Number(item.fallback_amount_max) : Infinity;
+        const sameCategory = !item.category || tx.category === item.category;
+        const samePayment = !item.payment_method || tx.payment_method === item.payment_method;
+        if (sameCategory && samePayment && amount >= min && amount <= max) ok = true;
+      }
+      if (ok) found.push(tx);
+    });
+    found.sort(function (a, b) { return String(a.date).localeCompare(String(b.date)); });
+    return found;
+  }
+
+  // status: "done" | "pending" | "overdue" | "skip"
+  function itemStatus(item, ym, txs, today) {
+    const matches = findMatches(item, txs);
+    const due = isDueMonth(item, ym);
+    if (matches.length > 0) return { status: "done", matches: matches, due: due };
+    if (!due) return { status: "skip", matches: [], due: false };
+    const t = parseYearMonth(String(today).slice(0, 7));
+    const todayDay = Number(String(today).slice(8, 10));
+    const p = parseYearMonth(ym);
+    const dueDay = Math.min(Number(item.due_day) || 1, daysInMonth(ym));
+    const monthsApart = (p.year * 12 + p.month) - (t.year * 12 + t.month);
+    const overdue = monthsApart < 0 || (monthsApart === 0 && todayDay > dueDay);
+    return { status: overdue ? "overdue" : "pending", matches: [], due: true };
+  }
+
+  function frequencyLabel(item) {
+    const n = Number(item.every_n_months) || 1;
+    return (n === 1 ? "每月" : "每 " + n + " 個月") + " " + item.due_day + " 日";
+  }
+
+  function shortDate(iso) {
+    const parts = String(iso).slice(0, 10).split("-");
+    return parts[1] + "/" + parts[2];
+  }
+
+  const STATUS_LABEL = { done: "已記", pending: "未記", overdue: "已過期", skip: "本月不用" };
+
+  function renderChecklist() {
+    const ym = state.checklistMonth;
+    const today = todayISO();
+    const items = state.recurring.filter(function (it) { return it.active; });
+    els.checklistList.innerHTML = "";
+    els.checklistEmpty.hidden = items.length > 0;
+    const counts = { done: 0, pending: 0, overdue: 0, skip: 0 };
+
+    items.forEach(function (item) {
+      const res = itemStatus(item, ym, state.checklistTx, today);
+      counts[res.status] += 1;
+
+      const li = document.createElement("li");
+      li.className = "check-item is-" + res.status;
+      li.dataset.itemName = item.name;
+      li.dataset.status = res.status;
+
+      const main = document.createElement("div");
+      main.className = "check-main";
+      const name = document.createElement("span");
+      name.className = "check-name";
+      name.textContent = item.name;
+      const badge = document.createElement("span");
+      badge.className = "check-badge is-" + res.status;
+      badge.textContent = STATUS_LABEL[res.status];
+      main.appendChild(name);
+      main.appendChild(badge);
+
+      const detail = document.createElement("div");
+      detail.className = "check-detail";
+      if (res.status === "done") {
+        const m = res.matches[0];
+        let text = shortDate(m.date) + " · " + formatTWD(m.amount);
+        if (res.matches.length > 1) text += "（共 " + res.matches.length + " 筆）";
+        detail.textContent = text;
+      } else if (res.status === "skip") {
+        detail.textContent = frequencyLabel(item) + " · 這個月不用繳";
+      } else {
+        const bits = [frequencyLabel(item)];
+        if (item.expected_amount != null) bits.push("約 " + formatTWD(item.expected_amount));
+        detail.textContent = bits.join(" · ");
+      }
+
+      const actions = document.createElement("div");
+      actions.className = "check-actions";
+      const addBtn = document.createElement("button");
+      addBtn.type = "button";
+      addBtn.className = "btn-edit check-add";
+      addBtn.textContent = "記一筆";
+      addBtn.addEventListener("click", function () { prefillFromItem(item); });
+      actions.appendChild(addBtn);
+
+      li.appendChild(main);
+      li.appendChild(detail);
+      li.appendChild(actions);
+      els.checklistList.appendChild(li);
+    });
+
+    els.checklistSummary.textContent = "";
+    if (items.length > 0) {
+      const bits = [["共 " + items.length + " 項", ""], ["已記 " + counts.done, ""]];
+      if (counts.pending) bits.push(["未記 " + counts.pending, ""]);
+      if (counts.overdue) bits.push(["已過期 " + counts.overdue, "is-overdue"]);
+      if (counts.skip) bits.push(["本月不用 " + counts.skip, ""]);
+      bits.forEach(function (bit, i) {
+        const span = document.createElement("span");
+        span.textContent = bit[0];
+        if (bit[1]) span.className = bit[1];
+        if (i > 0) els.checklistSummary.appendChild(document.createTextNode("　"));
+        els.checklistSummary.appendChild(span);
+      });
+    }
+  }
+
+  function prefillFromItem(item) {
+    resetTransactionForm();
+    setTxType(item.type === "income" ? "income" : "expense");
+    updateAdvanceMode();
+    els.txDate.value = todayISO();
+    els.txAmount.value = item.expected_amount != null ? Number(item.expected_amount) : "";
+    els.txCategory.value = item.category || "";
+    els.txPayment.value = item.payment_method || "";
+    els.txNote1.value = item.name;
+    setView("new");
+    const form = document.getElementById("form-panel");
+    if (form && form.scrollIntoView) form.scrollIntoView({ behavior: "smooth", block: "start" });
+    els.txAmount.focus({ preventScroll: true });
+  }
+
+  async function loadRecurring() {
+    const { data, error } = await state.client
+      .from("recurring_items")
+      .select("*")
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true });
+    if (error) throw error;
+    state.recurring = data || [];
+    renderChecklist();
+    renderRecurringList();
+  }
+
+  async function loadChecklistTx() {
+    const bounds = monthBounds(state.checklistMonth);
+    const { data, error } = await state.client
+      .from("transactions")
+      .select("id,date,amount,category,payment_method,advance_type,note1,note2")
+      .gte("date", bounds.start)
+      .lte("date", bounds.end)
+      .order("date", { ascending: true });
+    if (error) throw error;
+    state.checklistTx = data || [];
+    renderChecklist();
+  }
+
+  async function loadChecklist() {
+    await Promise.all([loadRecurring(), loadChecklistTx()]);
+  }
+
+  async function changeChecklistMonth(ym) {
+    if (!/^\d{4}-\d{2}$/.test(ym)) return;
+    state.checklistMonth = ym;
+    els.checklistMonth.value = ym;
+    try {
+      await loadChecklistTx();
+    } catch (error) {
+      console.error(error);
+      showBanner("固定項目載入失敗，請稍後再試。", true);
+    }
+  }
+
+  // ----- manage UI -----
+
+  function splitKeywords(text) {
+    return String(text || "")
+      .split(/[,，、;；\n]/)
+      .map(function (k) { return k.trim(); })
+      .filter(Boolean);
+  }
+
+  function fillRecurringSelects(selectedCategory, selectedPayment, selectedMatchCategory) {
+    const type = els.riType.value;
+    fillSelect(
+      els.riCategory,
+      state.categories.filter(function (c) { return c.type === type; }),
+      "name",
+      "name",
+      placeholderOption("", "不指定")
+    );
+    els.riCategory.value = selectedCategory || "";
+    fillSelect(els.riPayment, state.paymentMethods, "name", "name", placeholderOption("", "未指定"));
+    els.riPayment.value = selectedPayment || "";
+    fillSelect(els.riMatchCategory, state.categories, "name", "name", placeholderOption("", "不用"));
+    els.riMatchCategory.value = selectedMatchCategory || "";
+  }
+
+  function updateAnchorField() {
+    const n = Number(els.riEvery.value) || 1;
+    setVisible(els.riAnchorField, n > 1);
+  }
+
+  function openRecurringForm(item) {
+    state.editingRecurringId = item ? item.id : null;
+    els.riFormTitle.textContent = item ? "編輯固定項目" : "新增固定項目";
+    els.riName.value = item ? item.name : "";
+    els.riType.value = item ? item.type : "expense";
+    fillRecurringSelects(
+      item ? item.category : "",
+      item ? item.payment_method : "",
+      item ? item.match_category : ""
+    );
+    els.riAmount.value = item && item.expected_amount != null ? Number(item.expected_amount) : "";
+    els.riDueDay.value = item ? item.due_day : "";
+    els.riEvery.value = item ? item.every_n_months : 1;
+    els.riAnchor.value = item && item.anchor_month ? String(item.anchor_month).slice(0, 7) : "";
+    els.riKeywords.value = item ? (item.match_keywords || []).join("，") : "";
+    els.riExclude.value = item ? (item.exclude_keywords || []).join("，") : "";
+    els.riFallbackMin.value = item && item.fallback_amount_min != null ? Number(item.fallback_amount_min) : "";
+    els.riFallbackMax.value = item && item.fallback_amount_max != null ? Number(item.fallback_amount_max) : "";
+    const maxSort = state.recurring.reduce(function (m, it) { return Math.max(m, it.sort_order || 0); }, 0);
+    els.riSort.value = item ? item.sort_order : maxSort + 10;
+    els.riActive.checked = item ? Boolean(item.active) : true;
+    updateAnchorField();
+    showError(els.riError, "");
+    setVisible(els.riForm, true);
+    els.riName.focus({ preventScroll: true });
+    els.riForm.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  function closeRecurringForm() {
+    state.editingRecurringId = null;
+    showError(els.riError, "");
+    setVisible(els.riForm, false);
+  }
+
+  function setManageOpen(open) {
+    setVisible(els.recurringManage, open);
+    els.recurringManageToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    els.recurringManageToggle.textContent = open ? "收起管理" : "管理固定項目";
+    if (!open) closeRecurringForm();
+  }
+
+  function renderRecurringList() {
+    els.recurringList.innerHTML = "";
+    state.recurring.forEach(function (item) {
+      const li = document.createElement("li");
+      li.className = "recurring-row" + (item.active ? "" : " is-inactive");
+      li.dataset.itemName = item.name;
+
+      const info = document.createElement("div");
+      info.className = "recurring-info";
+      const title = document.createElement("strong");
+      title.textContent = item.name + (item.active ? "" : "（已停用）");
+      const sub = document.createElement("span");
+      const bits = [
+        item.type === "income" ? "收入" : "支出",
+        frequencyLabel(item),
+        item.expected_amount != null ? formatTWD(item.expected_amount) : null,
+        item.category,
+      ].filter(Boolean);
+      sub.textContent = bits.join(" · ");
+      info.appendChild(title);
+      info.appendChild(sub);
+
+      const actions = document.createElement("div");
+      actions.className = "recurring-actions";
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.className = "btn-edit ri-edit";
+      editBtn.textContent = "編輯";
+      editBtn.addEventListener("click", function () { openRecurringForm(item); });
+
+      const toggleBtn = document.createElement("button");
+      toggleBtn.type = "button";
+      toggleBtn.className = "btn-edit ri-toggle";
+      toggleBtn.textContent = item.active ? "停用" : "啟用";
+      toggleBtn.addEventListener("click", function () { toggleRecurringActive(item); });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "btn-danger ri-delete";
+      delBtn.textContent = "刪除";
+      delBtn.addEventListener("click", function () { deleteRecurring(item); });
+
+      actions.appendChild(editBtn);
+      actions.appendChild(toggleBtn);
+      actions.appendChild(delBtn);
+      li.appendChild(info);
+      li.appendChild(actions);
+      els.recurringList.appendChild(li);
+    });
+  }
+
+  function readRecurringPayload() {
+    const name = els.riName.value.trim();
+    const dueDay = Number(els.riDueDay.value);
+    const every = Number(els.riEvery.value);
+    const keywords = splitKeywords(els.riKeywords.value);
+    const matchCategory = blankToNull(els.riMatchCategory.value);
+    const fallbackMin = els.riFallbackMin.value === "" ? null : Number(els.riFallbackMin.value);
+    const fallbackMax = els.riFallbackMax.value === "" ? null : Number(els.riFallbackMax.value);
+    const amount = els.riAmount.value === "" ? null : Number(els.riAmount.value);
+    if (!name) return { error: "請輸入項目名稱。" };
+    if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) return { error: "每月幾號請填 1 到 31。" };
+    if (!Number.isInteger(every) || every < 1 || every > 12) return { error: "多久一次請填 1 到 12 個月。" };
+    if (every > 1 && !els.riAnchor.value) return { error: "每隔幾個月的項目，請選擇哪個月要繳。" };
+    if (amount !== null && !(amount > 0)) return { error: "預計金額要大於 0，或留空。" };
+    if (keywords.length === 0 && !matchCategory) return { error: "請至少填一個比對關鍵字，或選擇只用分類比對。" };
+    if (fallbackMin !== null && fallbackMax !== null && fallbackMin > fallbackMax) {
+      return { error: "備用金額的下限不能大於上限。" };
+    }
+    return {
+      payload: {
+        name: name,
+        type: els.riType.value === "income" ? "income" : "expense",
+        category: blankToNull(els.riCategory.value),
+        payment_method: blankToNull(els.riPayment.value),
+        due_day: dueDay,
+        every_n_months: every,
+        anchor_month: every > 1 ? els.riAnchor.value + "-01" : null,
+        expected_amount: amount,
+        match_keywords: keywords,
+        exclude_keywords: splitKeywords(els.riExclude.value),
+        match_category: matchCategory,
+        fallback_amount_min: fallbackMin,
+        fallback_amount_max: fallbackMax,
+        sort_order: Number.isFinite(Number(els.riSort.value)) ? Math.trunc(Number(els.riSort.value)) : 100,
+        active: els.riActive.checked,
+      },
+    };
+  }
+
+  async function submitRecurring(event) {
+    event.preventDefault();
+    const result = readRecurringPayload();
+    if (result.error) {
+      showError(els.riError, result.error);
+      return;
+    }
+    showError(els.riError, "");
+    els.riSubmit.disabled = true;
+    try {
+      let error;
+      if (state.editingRecurringId) {
+        const res = await state.client
+          .from("recurring_items")
+          .update(result.payload)
+          .eq("id", state.editingRecurringId);
+        error = res.error;
+      } else {
+        const res = await state.client.from("recurring_items").insert(result.payload);
+        error = res.error;
+      }
+      if (error) throw error;
+      const message = state.editingRecurringId ? "已更新固定項目。" : "已新增固定項目。";
+      closeRecurringForm();
+      await loadRecurring();
+      showBanner(message, false);
+    } catch (error) {
+      console.error(error);
+      showError(els.riError, "儲存失敗，請稍後再試。");
+    } finally {
+      els.riSubmit.disabled = false;
+    }
+  }
+
+  async function toggleRecurringActive(item) {
+    try {
+      const { error } = await state.client
+        .from("recurring_items")
+        .update({ active: !item.active })
+        .eq("id", item.id);
+      if (error) throw error;
+      await loadRecurring();
+      showBanner(item.active ? "已停用「" + item.name + "」。" : "已啟用「" + item.name + "」。", false);
+    } catch (error) {
+      console.error(error);
+      showBanner("更新失敗，請稍後再試。", true);
+    }
+  }
+
+  async function deleteRecurring(item) {
+    const ok = window.confirm("確定要刪除固定項目「" + item.name + "」嗎？\n只會刪除這個清單項目，不會動到任何記帳紀錄。");
+    if (!ok) return;
+    try {
+      const { error } = await state.client.from("recurring_items").delete().eq("id", item.id);
+      if (error) throw error;
+      if (state.editingRecurringId === item.id) closeRecurringForm();
+      await loadRecurring();
+      showBanner("已刪除固定項目。", false);
+    } catch (error) {
+      console.error(error);
+      showBanner("刪除失敗，請稍後再試。", true);
+    }
+  }
+
   async function refreshAll() {
     const parts = [
       ["分類與支付方式", loadLookups],
       ["記帳紀錄", loadTransactions],
       ["月結算", loadMonthly],
       ["代墊結算", loadSummary],
+      ["固定項目", loadChecklist],
     ];
     const settled = await Promise.allSettled(parts.map(function (part) { return part[1](); }));
     const failed = [];
@@ -617,7 +1102,7 @@
       if (error) throw error;
       const savedMessage = state.editingId ? "已更新這筆紀錄。" : "已新增一筆紀錄。";
       resetTransactionForm();
-      await Promise.all([loadLookups(), loadTransactions(), loadMonthly(), loadSummary()]);
+      await Promise.all([loadLookups(), loadTransactions(), loadMonthly(), loadSummary(), loadChecklistTx()]);
       showBanner(savedMessage, false);
       setView("list");
     } catch (error) {
@@ -636,7 +1121,7 @@
       const { error } = await state.client.from("transactions").delete().eq("id", row.id);
       if (error) throw error;
       if (state.editingId === row.id) resetTransactionForm();
-      await Promise.all([loadLookups(), loadTransactions(), loadMonthly(), loadSummary()]);
+      await Promise.all([loadLookups(), loadTransactions(), loadMonthly(), loadSummary(), loadChecklistTx()]);
       showBanner("已刪除這筆紀錄。", false);
     } catch (error) {
       console.error(error);
@@ -718,6 +1203,22 @@
       });
     });
     els.txAdvance.addEventListener("change", updateAdvanceMode);
+    els.checklistMonth.addEventListener("change", function () {
+      changeChecklistMonth(els.checklistMonth.value);
+    });
+    els.checklistToday.addEventListener("click", function () {
+      changeChecklistMonth(currentMonth());
+    });
+    els.recurringManageToggle.addEventListener("click", function () {
+      setManageOpen(els.recurringManage.hidden);
+    });
+    els.recurringAddBtn.addEventListener("click", function () { openRecurringForm(null); });
+    els.riForm.addEventListener("submit", submitRecurring);
+    els.riCancel.addEventListener("click", closeRecurringForm);
+    els.riEvery.addEventListener("input", updateAnchorField);
+    els.riType.addEventListener("change", function () {
+      fillRecurringSelects(els.riCategory.value, els.riPayment.value, els.riMatchCategory.value);
+    });
     els.txCancel.addEventListener("click", function () {
       resetTransactionForm();
     });
@@ -761,6 +1262,8 @@
     checkForNewVersion();
     els.txDate.value = todayISO();
     els.monthFilter.value = state.month;
+    els.checklistMonth.value = state.checklistMonth;
+    setManageOpen(false);
     setView("new");
 
     state.client.auth.onAuthStateChange(function (event, session) {
@@ -812,5 +1315,8 @@
     blankToNull: blankToNull,
     authErrorMessage: authErrorMessage,
     ADVANCE_TYPES: ADVANCE_TYPES,
+    isDueMonth: isDueMonth,
+    findMatches: findMatches,
+    itemStatus: itemStatus,
   };
 })();
