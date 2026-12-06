@@ -2476,7 +2476,7 @@
     function syncMode() {
       row.dataset.mode = m.value;
       a.disabled = m.value === "treat";
-      a.placeholder = m.value === "treat" ? "請客免填" : "他的份";
+      a.placeholder = m.value === "treat" ? "免填" : "他的份";
       if (m.value === "treat") a.value = "";
       renderSplitSummary();
     }
