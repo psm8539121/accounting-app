@@ -608,22 +608,22 @@
     const summary = el("div", "tx-notes tx-group-summary",
       (head.note1 || cats[0] || "分攤") + "・分攤 " + g.people + " 人・總額 " + formatTWD(g.total) + "・我的支出 " + formatTWD(g.mine));
 
-    const detail = el("ul", "split-detail");
+    const detail = el("div", "split-detail");
     detail.hidden = !open;
-    if (g.own) detail.appendChild(el("li", "", "我的份（" + (g.own.category || "") + "）　" + formatTWD(g.own.amount)));
+    if (g.own) detail.appendChild(el("div", "", "我的份（" + (g.own.category || "") + "）　" + formatTWD(g.own.amount)));
     if (g.treat) {
       const unpriced = g.members.filter(function (m) { return m.amount === null || m.amount === undefined; });
-      detail.appendChild(el("li", "", "人情支出（" + (g.treat.category || "") + "）　" + formatTWD(g.treat.amount) +
+      detail.appendChild(el("div", "", "人情支出（" + (g.treat.category || "") + "）　" + formatTWD(g.treat.amount) +
         (unpriced.length ? "　含我的份和未計價的請客" : "")));
     }
     g.members.forEach(function (m) {
       const priced = m.amount !== null && m.amount !== undefined;
-      detail.appendChild(el("li", "split-member", "請客・" + m.person + "　" + (priced ? formatTWD(m.amount) : "（沒有填金額）")));
+      detail.appendChild(el("div", "split-member", "請客・" + m.person + "　" + (priced ? formatTWD(m.amount) : "（沒有填金額）")));
     });
     g.advances.forEach(function (r) {
-      detail.appendChild(el("li", "split-adv", "要還我・" + (r.person || "") + "　" + formatTWD(r.amount)));
+      detail.appendChild(el("div", "split-adv", "要還我・" + (r.person || "") + "　" + formatTWD(r.amount)));
     });
-    if (head.note2) detail.appendChild(el("li", "tx-note2", "舊備註 2：" + head.note2));
+    if (head.note2) detail.appendChild(el("div", "tx-note2", "舊備註 2：" + head.note2));
 
     const toggle = el("button", "btn-link split-toggle", open ? "收合明細" : "展開明細");
     toggle.type = "button";
@@ -2823,6 +2823,8 @@
       const b = el("button", "tag-suggest-item", "#" + e[1].name);
       b.type = "button";
       b.dataset.tag = e[1].name;
+      // keep focus in the input so the half-typed text is not saved as a tag by the blur handler
+      b.addEventListener("mousedown", function (ev) { ev.preventDefault(); });
       b.addEventListener("click", function () {
         addFormTags(e[1].name);
         els.tagInput.value = "";
@@ -3586,7 +3588,11 @@
       if (e.key === "Enter") { e.preventDefault(); flushTagInput(); }
       else if (e.key === "Backspace" && !els.tagInput.value && state.formTags.length) { state.formTags.pop(); renderFormTags(); }
     });
-    els.tagInput.addEventListener("blur", function () { if (els.tagInput.value.trim()) flushTagInput(); });
+    els.tagInput.addEventListener("blur", function (ev) {
+      const to = ev.relatedTarget;
+      if (to && $("tag-suggest").contains(to)) return;
+      if (els.tagInput.value.trim()) flushTagInput();
+    });
     $("tag-manage-btn").addEventListener("click", function () {
       const box = $("tag-manage");
       box.hidden = !box.hidden;

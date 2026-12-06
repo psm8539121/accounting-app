@@ -1099,7 +1099,7 @@ h2 { font-size: 1.2rem; }
 .tx-note2 { color: var(--muted); font-size: 0.85rem; }
 .note2-ro { color: var(--muted); }
 .tx-item.is-group .tx-group-summary { font-weight: 600; }
-.split-detail { grid-column: 1 / -1; list-style: none; margin: 4px 0 0; padding: 8px 12px; border-left: 3px solid #cfd9d2; background: #f6f3ea; border-radius: 0 8px 8px 0; display: grid; gap: 4px; font-size: 0.92rem; }
+.split-detail { grid-column: 1 / -1; margin: 4px 0 0; padding: 8px 12px; border-left: 3px solid #cfd9d2; background: #f6f3ea; border-radius: 0 8px 8px 0; display: grid; gap: 4px; font-size: 0.92rem; }
 .split-detail[hidden] { display: none; }
 .split-toggle { margin-right: auto; }
 .split-row { grid-template-columns: minmax(0, 1fr) 150px 96px auto; }
