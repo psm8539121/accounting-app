@@ -2602,7 +2602,7 @@
       s.count += 1;
     });
     return Array.from(map.values()).filter(function (s) { return s.count >= 3; })
-      .sort(function (a, b) { return b.count - a.count; }).slice(0, 8)
+      .sort(function (a, b) { return b.count - a.count; })
       .map(function (s) { return Object.assign(s, { tags: tagsForNote(s.note1) }); });
   }
 
@@ -2635,7 +2635,7 @@
     box.innerHTML = "";
     const pinned = (state.templates || []).map(function (t) { return Object.assign({ pinned: true }, t); });
     const seen = new Set(pinned.map(function (t) { return (t.note1 || t.label) + "|" + Number(t.amount || 0); }));
-    const autos = autoQuickItems().filter(function (a) { return !seen.has(a.note1 + "|" + a.amount); });
+    const autos = autoQuickItems().filter(function (a) { return !seen.has(a.note1 + "|" + a.amount); }).slice(0, 8);
     const items = pinned.concat(autos).slice(0, 12);
     wrap.hidden = items.length === 0;
     items.forEach(function (it) {
@@ -3807,6 +3807,9 @@
     estimateFee: estimateFee,
     estimateTax: estimateTax,
     estimateGross: estimateGross,
+    autoQuickItems: autoQuickItems,
+    applyQuickItem: applyQuickItem,
+    tagsForNote: tagsForNote,
     FEE_RATE: FEE_RATE,
     ODD_LOT_MIN_FEE: ODD_LOT_MIN_FEE,
     BOARD_LOT_MIN_FEE: BOARD_LOT_MIN_FEE,
