@@ -1093,7 +1093,7 @@ h2 { font-size: 1.2rem; }
 .tag-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 8px; font-size: 0.92rem; }
 .tag-manage { margin: 8px 0 12px; padding: 12px; border: 1px dashed var(--line); border-radius: 12px; background: #fbf8ef; }
 .tag-manage-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.tag-manage-item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.tag-manage-item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; gap: 8px; align-items: center; }
 .tag-manage-item .tag-pill { justify-self: start; }
 .tag-rename-input { min-height: 38px; margin: 0; }
 .tx-note2 { color: var(--muted); font-size: 0.85rem; }

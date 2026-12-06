@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const APP_VERSION = "8.2-preview";
+  const APP_VERSION = "8.3-preview";
   const ADVANCE_TYPES = ["我代墊", "對方代墊", "對方還我", "我還對方"];
   const LOGIN_TIMEOUT_MS = 25000;
 
@@ -2602,7 +2602,30 @@
       s.count += 1;
     });
     return Array.from(map.values()).filter(function (s) { return s.count >= 3; })
-      .sort(function (a, b) { return b.count - a.count; }).slice(0, 8);
+      .sort(function (a, b) { return b.count - a.count; }).slice(0, 8)
+      .map(function (s) { return Object.assign(s, { tags: tagsForNote(s.note1) }); });
+  }
+
+  // The tag set most often used with this note (a split group counts once).
+  function tagsForNote(note) {
+    const key = (note || "").trim();
+    if (!key) return [];
+    const counts = new Map();
+    const seenG = new Set();
+    (state.allTx || []).forEach(function (r) {
+      if (r.advance_type || !r.note1 || r.note1.trim() !== key) return;
+      if (r.split_group) {
+        if (seenG.has(r.split_group)) return;
+        seenG.add(r.split_group);
+      }
+      const tags = dedupeTags(r.tags || []);
+      const k = JSON.stringify(tags.map(tagKey).sort());
+      if (!counts.has(k)) counts.set(k, { tags: tags, n: 0 });
+      counts.get(k).n += 1;
+    });
+    let best = [], n = -1;
+    counts.forEach(function (v) { if (v.n > n) { n = v.n; best = v.tags; } });
+    return best;
   }
 
   function renderQuickChips() {
@@ -2873,7 +2896,10 @@
       const btn = el("button", "btn btn-tiny tag-rename-btn", "改名／合併");
       btn.type = "button";
       btn.addEventListener("click", function () { renameTag(e[1].name, input.value); });
-      li.appendChild(name); li.appendChild(input); li.appendChild(btn);
+      const del = el("button", "btn-danger btn-tiny tag-delete-btn", "刪除標籤");
+      del.type = "button";
+      del.addEventListener("click", function () { deleteTag(e[1].name); });
+      li.appendChild(name); li.appendChild(input); li.appendChild(btn); li.appendChild(del);
       ul.appendChild(li);
     });
   }
@@ -2920,6 +2946,44 @@
     } catch (error) {
       console.error(error);
       showBanner("標籤更新失敗，請稍後再試（可能只改到一部分，請到標籤管理確認）。", true);
+    }
+  }
+
+  // Remove a tag from every record and template. Transactions themselves are not deleted.
+  async function deleteTag(name) {
+    const oldKey = tagKey(name);
+    if (!oldKey) return;
+    const strip = function (tags) {
+      return dedupeTags((tags || []).filter(function (t) { return tagKey(t) !== oldKey; }));
+    };
+    const hits = (state.allTx || []).filter(function (r) { return (r.tags || []).some(function (t) { return tagKey(t) === oldKey; }); });
+    const tplHits = (state.templates || []).filter(function (t) { return (t.tags || []).some(function (x) { return tagKey(x) === oldKey; }); });
+    if (!window.confirm("要刪除標籤「#" + name + "」嗎？\n會從 " + hits.length + " 筆紀錄" + (tplHits.length ? "和 " + tplHits.length + " 個常用" : "") + "拿掉這個標籤，紀錄本身不會被刪除。")) return;
+    try {
+      const groups = new Map();
+      hits.forEach(function (r) {
+        const arr = strip(r.tags);
+        const k = JSON.stringify(arr);
+        if (!groups.has(k)) groups.set(k, { tags: arr, ids: [] });
+        groups.get(k).ids.push(r.id);
+      });
+      for (const g of groups.values()) {
+        for (let i = 0; i < g.ids.length; i += 100) {
+          const res = await state.client.from("transactions").update({ tags: g.tags.length ? g.tags : null }).in("id", g.ids.slice(i, i + 100));
+          if (res.error) throw res.error;
+        }
+      }
+      for (const t of tplHits) {
+        const arr = strip(t.tags);
+        const res = await state.client.from("entry_templates").update({ tags: arr.length ? arr : null }).eq("id", t.id);
+        if (res.error) throw res.error;
+      }
+      if (state.tagFilter === oldKey) state.tagFilter = "";
+      await Promise.all([loadTransactions(), loadTemplates()]);
+      showBanner("已刪除標籤「#" + name + "」（紀錄都還在）。", false);
+    } catch (error) {
+      console.error(error);
+      showBanner("標籤刪除失敗，請稍後再試（可能只改到一部分，請到標籤管理確認）。", true);
     }
   }
 
@@ -3189,24 +3253,48 @@
     });
   }
 
-  function renderRanks(rows) {
-    const notes = {};
+  // A split group counts as ONE item (my expense = my share + treats). Category totals stay per row elsewhere.
+  function expenseItems(rows) {
+    const inMonth = new Set(rows.map(function (r) { return r.id; }));
+    const seen = new Set();
+    const items = [];
     rows.forEach(function (r) {
-      if (!isExpenseRow(r) || !r.note1) return;
-      const k = r.note1.trim();
-      if (!notes[k]) notes[k] = { n: 0, s: 0 };
-      notes[k].n += 1; notes[k].s += Number(r.amount);
+      if (!isExpenseRow(r)) return;
+      if (r.split_group) {
+        if (seen.has(r.split_group)) return;
+        seen.add(r.split_group);
+        const g = groupInfo(r.split_group);
+        const amount = g.rows.reduce(function (sum, x) {
+          return sum + (isExpenseRow(x) && inMonth.has(x.id) ? Number(x.amount) : 0);
+        }, 0);
+        const head = g.head || r;
+        items.push({ date: head.date, amount: amount, note: (head.note1 || "").trim(), category: head.category || "" });
+      } else {
+        items.push({ date: r.date, amount: Number(r.amount), note: (r.note1 || "").trim(), category: r.category || "" });
+      }
+    });
+    return items;
+  }
+
+  function renderRanks(rows) {
+    const items = expenseItems(rows);
+    const notes = {};
+    items.forEach(function (it) {
+      if (!it.note) return;
+      if (!notes[it.note]) notes[it.note] = { n: 0, s: 0 };
+      notes[it.note].n += 1;
+      notes[it.note].s += it.amount;
     });
     const top = Object.keys(notes).sort(function (a, b) { return notes[b].n - notes[a].n || notes[b].s - notes[a].s; }).slice(0, 5);
     const ol1 = $("dash-top-notes");
     ol1.innerHTML = "";
     if (!top.length) ol1.appendChild(el("li", "empty-state", "沒有資料"));
     top.forEach(function (k) { ol1.appendChild(el("li", "", k + "　" + notes[k].n + " 次，共 " + formatTWD(notes[k].s))); });
-    const big = rows.filter(isExpenseRow).sort(function (a, b) { return Number(b.amount) - Number(a.amount); }).slice(0, 5);
+    const big = items.slice().sort(function (a, b) { return b.amount - a.amount; }).slice(0, 5);
     const ol2 = $("dash-top-big");
     ol2.innerHTML = "";
     if (!big.length) ol2.appendChild(el("li", "empty-state", "沒有資料"));
-    big.forEach(function (r) { ol2.appendChild(el("li", "", shortDate(r.date) + " " + formatTWD(r.amount) + "　" + (r.note1 || r.category))); });
+    big.forEach(function (it) { ol2.appendChild(el("li", "", shortDate(it.date) + " " + formatTWD(it.amount) + "　" + (it.note || it.category))); });
   }
 
   function changeDashMonth(ym) {
