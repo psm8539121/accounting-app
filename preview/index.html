@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f3d36">
-  <meta name="app-version" content="8.0-preview">
+  <meta name="app-version" content="8.1-preview">
   <title>個人記帳（預覽版）</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=8.0-preview">
+  <link rel="stylesheet" href="styles.css?v=8.1-preview">
 </head>
 <body>
   <div id="app">
@@ -27,7 +27,7 @@
           <p id="login-error" class="form-error" role="alert" hidden></p>
           <button type="submit" id="login-submit" class="btn btn-primary">登入</button>
         </form>
-        <p class="version-note">版本 8.0-preview（預覽版，和正式版共用同一份資料）</p>
+        <p class="version-note">版本 8.1-preview（預覽版，和正式版共用同一份資料）</p>
       </div>
     </section>
 
@@ -71,6 +71,11 @@
               <div class="field">
                 <label for="tx-date">日期</label>
                 <input id="tx-date" name="date" type="date" required>
+                <div class="time-row">
+                  <label for="tx-time">時間（時:分:秒）</label>
+                  <input id="tx-time" name="entry_time" type="time" step="1">
+                  <button type="button" id="tx-time-now" class="chip-mini">現在</button>
+                </div>
                 <div class="date-shortcuts"><button type="button" class="chip-mini" data-day-offset="0">今天</button><button type="button" class="chip-mini" data-day-offset="-1">昨天</button><button type="button" class="chip-mini" data-day-offset="-2">前天</button></div>
               </div>
               <div class="field">
@@ -135,11 +140,12 @@
               <div class="field field-wide split-box" id="split-box">
                 <label class="ri-check split-toggle"><input id="split-on" type="checkbox"> 這筆有幫別人付（分攤）</label>
                 <div id="split-body" class="split-body" hidden>
-                  <p class="field-hint">上面的「金額」填<strong>你實際付出的總額</strong>。下面填別人各自的份，系統會把你的份記成支出，別人的份自動記成「我代墊」，代墊結算會自動算誰欠你多少。</p>
+                  <p class="field-hint">上面的「金額」填<strong>你實際付出的總額</strong>。每個人選「要還我」（記成「我代墊」，代墊結算會算他欠你多少）或「我請客」（他的份算在你自己的支出裡，不用填金額）。</p>
                   <div id="split-rows" class="split-rows"></div>
                   <div class="split-actions">
                     <button type="button" id="split-add" class="btn btn-tiny">＋ 加一個人</button>
                     <button type="button" id="split-even" class="btn btn-tiny">平均分（含我）</button>
+                    <button type="button" id="split-treat-all" class="btn btn-tiny">全部我請</button>
                   </div>
                   <p id="split-summary" class="split-summary" aria-live="polite"></p>
                 </div>
@@ -316,8 +322,7 @@
             </div>
           </div>
           <div id="dash-kpis" class="dash-kpis"></div>
-          <h3 class="dash-h">分類支出與預算 <button type="button" id="budget-edit-btn" class="btn btn-tiny">設定預算</button></h3>
-          <div id="budget-form" class="budget-form" hidden></div>
+          <h3 class="dash-h">分類支出</h3>
           <div id="dash-cats" class="dash-cats"></div>
           <h3 class="dash-h">近 12 個月收支</h3>
           <div id="dash-trend" class="dash-trend"></div>
@@ -487,7 +492,7 @@
   </noscript>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="config.js?v=8.0-preview"></script>
-  <script src="app.js?v=8.0-preview"></script>
+  <script src="config.js?v=8.1-preview"></script>
+  <script src="app.js?v=8.1-preview"></script>
 </body>
 </html>

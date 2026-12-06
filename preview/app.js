@@ -1,7 +1,7 @@
 (function () {
   "use strict";
 
-  const APP_VERSION = "8.0-preview";
+  const APP_VERSION = "8.1-preview";
   const ADVANCE_TYPES = ["我代墊", "對方代墊", "對方還我", "我還對方"];
   const LOGIN_TIMEOUT_MS = 25000;
 
@@ -131,6 +131,7 @@
     tradeEmpty: document.getElementById("trade-empty"),
     tradeList: document.getElementById("trade-list"),
     txTrip: document.getElementById("tx-trip"),
+    txTime: document.getElementById("tx-time"),
     txOrig: document.getElementById("tx-orig"),
     splitOn: document.getElementById("split-on"),
     tplSave: document.getElementById("tpl-save"),
@@ -176,7 +177,6 @@
     tradeEditFrozen: false,
     allTx: [],
     trips: [],
-    budgets: {},
     templates: [],
     noteStats: null,
     recentSaved: [],
@@ -184,6 +184,8 @@
     tripDetailId: null,
     editingTripId: null,
     tripManual: false,
+    timeManual: false,
+    lastSplitInfo: null,
   };
 
   function currentMonth() {
@@ -313,7 +315,6 @@
     state.checklistTx = [];
     state.allTx = [];
     state.trips = [];
-    state.budgets = {};
     state.templates = [];
     state.recentSaved = [];
     state.tripDetailId = null;
@@ -455,6 +456,12 @@
       const dateEl = document.createElement("div");
       dateEl.className = "tx-date";
       dateEl.textContent = formatDateLabel(row.date);
+      if (row.entry_time) {
+        const t = document.createElement("span");
+        t.className = "tx-time";
+        t.textContent = timeLabel(row.entry_time);
+        dateEl.appendChild(t);
+      }
 
       const isAdvance = Boolean(row.advance_type);
       const isIncome = !isAdvance && categoryType(row.category) === "income";
@@ -1663,7 +1670,6 @@
     const parts = [
       ["分類與支付方式", loadLookups],
       ["旅行", loadTrips],
-      ["預算", loadBudgets],
       ["常用", loadTemplates],
       ["記帳紀錄", loadTransactions],
       ["月結算", loadMonthly],
@@ -1705,6 +1711,8 @@
     state.editingId = null;
     els.txForm.reset();
     els.txDate.value = todayISO();
+    els.txTime.value = nowTimeISO();
+    state.timeManual = false;
     state.txType = "expense";
     setTxType("expense");
     updateAdvanceMode();
@@ -1725,6 +1733,7 @@
   function startEdit(row) {
     state.editingId = row.id;
     els.txDate.value = row.date || todayISO();
+    els.txTime.value = row.entry_time ? timeLabel(row.entry_time) : "";
     els.txAmount.value = row.amount;
     els.txAdvance.value = ADVANCE_TYPES.indexOf(row.advance_type) >= 0 ? row.advance_type : "";
     setTxType(categoryType(row.category) === "income" ? "income" : "expense");
@@ -1760,6 +1769,7 @@
     return {
       payload: {
         date: date,
+        entry_time: normTime(els.txTime.value),
         amount: amount,
         category: category,
         payment_method: blankToNull(els.txPayment.value),
@@ -1788,29 +1798,33 @@
       showError(els.txError, result.error);
       return;
     }
+    // New record with an untouched time box: stamp the moment of saving, not when the form opened.
+    if (!state.editingId && !state.timeManual) result.payload.entry_time = nowTimeISO();
     let rows = [result.payload];
     if (splitActive()) {
       const sp = readSplit();
       if (!sp.rows.length) return showError(els.txError, "分攤至少要填一個人，或取消勾選「分攤」。");
       for (let i = 0; i < sp.rows.length; i += 1) {
         if (!sp.rows[i].person) return showError(els.txError, "分攤的每一列都要填名字。");
-        if (!(sp.rows[i].amount > 0)) return showError(els.txError, "「" + sp.rows[i].person + "」的份要填大於 0 的金額。");
+        if (sp.rows[i].mode === "repay" && !(sp.rows[i].amount > 0)) return showError(els.txError, "「" + sp.rows[i].person + "」要還你的份要填大於 0 的金額。");
       }
-      if (sp.mine < 0) return showError(els.txError, "別人的份加起來超過總額了，請檢查金額。");
+      if (sp.mine < 0) return showError(els.txError, "要還你的份加起來超過總額了，請檢查金額。");
+      if (sp.mine === 0 && sp.treatRows.length) return showError(els.txError, "你請客的人也要算在總額裡，目前總額都被「要還我」的份用完了。");
       const group = newUUID();
       const base = result.payload;
+      const treatNote = sp.treatRows.length ? "請 " + sp.treatRows.map(function (r) { return r.person; }).join("、") : "";
+      const noteBits = [base.note2, "分攤 總額 " + sp.total, treatNote].filter(Boolean);
       rows = [];
-      if (sp.mine > 0) rows.push(Object.assign({}, base, { amount: sp.mine, split_group: group, orig_amount: null, orig_currency: null }));
-      sp.rows.forEach(function (r) {
+      // My own expense row: my share plus everyone I treat.
+      if (sp.mine > 0) rows.push(Object.assign({}, base, { amount: sp.mine, split_group: group, orig_amount: null, orig_currency: null, note2: blankToNull(noteBits.join(" ／ ")) }));
+      sp.repayRows.forEach(function (r) {
         rows.push(Object.assign({}, base, {
           amount: r.amount, category: null, person: r.person, advance_type: "我代墊", split_group: group,
           orig_amount: null, orig_currency: null,
           note2: blankToNull([base.note2, "分攤 總額 " + sp.total].filter(Boolean).join(" ／ ")),
         }));
       });
-      if (rows[0] && rows[0].advance_type === null) {
-        rows[0].note2 = blankToNull([base.note2, "分攤 總額 " + sp.total].filter(Boolean).join(" ／ "));
-      }
+      state.lastSplitInfo = { advances: sp.repayRows.length, treats: sp.treatRows.length };
     }
     showError(els.txError, "");
     showBanner("");
@@ -1834,8 +1848,12 @@
         const t = await state.client.from("entry_templates").insert(tpl);
         if (t.error) console.error("[template] save failed", t.error);
       }
-      const savedMessage = wasEditing ? "已更新這筆紀錄。" :
-        rows.length > 1 ? "已新增分攤：你的支出和 " + (rows.length - (rows[0].advance_type ? 0 : 1)) + " 筆代墊。" : "已新增一筆紀錄，可以繼續記下一筆。";
+      const si = state.lastSplitInfo;
+      state.lastSplitInfo = null;
+      let savedMessage = wasEditing ? "已更新這筆紀錄。" : "已新增一筆紀錄，可以繼續記下一筆。";
+      if (!wasEditing && si) {
+        savedMessage = "已新增分攤：你的支出" + (si.advances ? "和 " + si.advances + " 筆代墊" : "") + (si.treats ? "，請客 " + si.treats + " 人已算進你的支出" : "") + "。";
+      }
       const keepDate = els.txDate.value;
       const keepTrip = state.tripManual ? els.txTrip.value : "";
       resetTransactionForm();
@@ -1986,6 +2004,33 @@
     return Math.floor(total / 12) + "-" + String((total % 12) + 1).padStart(2, "0");
   }
 
+  // Current local time in Taipei as hh:mm:ss.
+  function nowTimeISO() {
+    return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(new Date());
+  }
+
+  function normTime(value) {
+    const v = String(value || "").trim();
+    if (!v) return null;
+    return v.length === 5 ? v + ":00" : v.slice(0, 8);
+  }
+
+  function timeLabel(value) {
+    return value ? String(value).slice(0, 8) : "";
+  }
+
+  // Newest first: date, then time (rows without a time go last within their date).
+  function compareRows(a, b) {
+    if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+    const ta = a.entry_time || "", tb = b.entry_time || "";
+    if (ta !== tb) {
+      if (!ta) return 1;
+      if (!tb) return -1;
+      return ta < tb ? 1 : -1;
+    }
+    return String(a.created_at) < String(b.created_at) ? 1 : -1;
+  }
+
   function newUUID() {
     if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
     return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
@@ -2054,6 +2099,7 @@
 
   async function loadAllTx() {
     state.allTx = await fetchAllRows("transactions", "*", [["date", false], ["created_at", false], ["id", true]]);
+    state.allTx.sort(compareRows);
     state.transactionPersonNames = state.allTx.map(function (r) { return r.person; });
     renderPersonSuggestions();
     renderTransactions();
@@ -2071,14 +2117,6 @@
     state.trips = data || [];
     renderTripOptions();
     if (state.view === "trips") renderTrips();
-  }
-
-  async function loadBudgets() {
-    const { data, error } = await state.client.from("category_budgets").select("category,monthly_amount");
-    if (error) throw error;
-    state.budgets = {};
-    (data || []).forEach(function (b) { state.budgets[b.category] = Number(b.monthly_amount); });
-    if (state.view === "dash") renderDashboard();
   }
 
   async function loadTemplates() {
@@ -2194,12 +2232,12 @@
   }
 
   function transactionsCSV(rows) {
-    const head = ["日期", "類型", "金額", "分類", "支付方式", "對象", "代墊方向", "備註1", "備註2", "旅行", "外幣金額", "幣別", "分攤組", "id"];
+    const head = ["日期", "時間", "類型", "金額", "分類", "支付方式", "對象", "代墊方向", "備註1", "備註2", "旅行", "外幣金額", "幣別", "分攤組", "id"];
     const lines = [head.join(",")];
     rows.forEach(function (r) {
       const type = r.advance_type ? "代墊" : isIncomeRow(r) ? "收入" : "支出";
       const trip = r.trip_id ? tripById(r.trip_id) : null;
-      lines.push([r.date, type, r.amount, r.category, r.payment_method, r.person, r.advance_type, r.note1, r.note2,
+      lines.push([r.date, timeLabel(r.entry_time), type, r.amount, r.category, r.payment_method, r.person, r.advance_type, r.note1, r.note2,
         trip ? trip.name : "", r.orig_amount, r.orig_currency, r.split_group, r.id].map(csvCell).join(","));
     });
     return "\uFEFF" + lines.join("\r\n");
@@ -2219,7 +2257,7 @@
 
   async function exportAllJSON() {
     const tables = ["transactions", "categories", "payment_methods", "people", "recurring_items",
-      "stock_trades", "stock_prices", "trips", "category_budgets", "entry_templates"];
+      "stock_trades", "stock_prices", "trips", "entry_templates"];
     try {
       const dump = { exported_at: new Date().toISOString(), app_version: APP_VERSION, tables: {} };
       for (let i = 0; i < tables.length; i += 1) {
@@ -2419,31 +2457,51 @@
   }
 
   // ----- split (shared expense) -----
-  function addSplitRow(person, amount) {
+  function addSplitRow(person, amount, mode) {
     const row = el("div", "split-row");
+    row.dataset.mode = mode === "treat" ? "treat" : "repay";
     const p = document.createElement("input");
     p.type = "text"; p.placeholder = "名字"; p.className = "split-person"; p.setAttribute("list", "person-suggestions");
     p.value = person || "";
     const a = document.createElement("input");
     a.type = "text"; a.inputMode = "decimal"; a.placeholder = "他的份"; a.className = "split-amount";
     a.value = amount || "";
+    const m = document.createElement("select");
+    m.className = "split-mode"; m.setAttribute("aria-label", "要還我或我請客");
+    m.appendChild(placeholderOption("repay", "要還我"));
+    m.appendChild(placeholderOption("treat", "我請客"));
+    m.value = row.dataset.mode;
     const del = el("button", "btn-danger split-del", "移除");
     del.type = "button";
+    function syncMode() {
+      row.dataset.mode = m.value;
+      a.disabled = m.value === "treat";
+      a.placeholder = m.value === "treat" ? "請客免填" : "他的份";
+      if (m.value === "treat") a.value = "";
+      renderSplitSummary();
+    }
+    m.addEventListener("change", syncMode);
     del.addEventListener("click", function () { row.remove(); renderSplitSummary(); });
     [p, a].forEach(function (i) { i.addEventListener("input", renderSplitSummary); });
-    row.appendChild(p); row.appendChild(a); row.appendChild(del);
+    row.appendChild(p); row.appendChild(m); row.appendChild(a); row.appendChild(del);
     $("split-rows").appendChild(row);
-    renderSplitSummary();
+    syncMode();
     return row;
   }
 
+  // Each person is either 要還我 (becomes a 我代墊 row) or 我請客 (their share stays inside my own expense).
   function readSplit() {
     const rows = Array.from(document.querySelectorAll("#split-rows .split-row")).map(function (r) {
-      return { person: r.querySelector(".split-person").value.trim(), amount: evalAmount(r.querySelector(".split-amount").value) };
-    }).filter(function (r) { return r.person || Number.isFinite(r.amount); });
+      const mode = r.querySelector(".split-mode").value;
+      return { person: r.querySelector(".split-person").value.trim(), mode: mode,
+        amount: mode === "treat" ? NaN : evalAmount(r.querySelector(".split-amount").value) };
+    }).filter(function (r) { return r.person || Number.isFinite(r.amount) || r.mode === "treat"; });
     const total = evalAmount(els.txAmount.value);
-    const others = rows.reduce(function (s, r) { return s + (Number.isFinite(r.amount) ? r.amount : 0); }, 0);
-    return { rows: rows, total: total, others: Math.round(others * 100) / 100, mine: Math.round((total - others) * 100) / 100 };
+    const repayRows = rows.filter(function (r) { return r.mode === "repay"; });
+    const treatRows = rows.filter(function (r) { return r.mode === "treat"; });
+    const repay = repayRows.reduce(function (sum, r) { return sum + (Number.isFinite(r.amount) ? r.amount : 0); }, 0);
+    return { rows: rows, repayRows: repayRows, treatRows: treatRows, total: total,
+      repay: Math.round(repay * 100) / 100, mine: Math.round((total - repay) * 100) / 100 };
   }
 
   function splitActive() {
@@ -2455,7 +2513,9 @@
     if (!box || !els.splitOn.checked) return;
     const s = readSplit();
     if (!Number.isFinite(s.total)) { box.textContent = "先在上面填總金額。"; return; }
-    box.textContent = "總額 " + formatTWD(s.total) + " − 別人的份 " + formatTWD(s.others) + " ＝ 你的支出 " + formatTWD(s.mine);
+    let text = "總額 " + formatTWD(s.total) + " − 要還我的份 " + formatTWD(s.repay) + " ＝ 你的支出 " + formatTWD(s.mine);
+    if (s.treatRows.length) text += "（含請客 " + s.treatRows.map(function (r) { return r.person || "?"; }).join("、") + "）";
+    box.textContent = text;
     box.classList.toggle("is-error", s.mine < 0);
   }
 
@@ -2464,8 +2524,23 @@
     let rows = Array.from(document.querySelectorAll("#split-rows .split-row"));
     if (!rows.length) { addSplitRow(); rows = Array.from(document.querySelectorAll("#split-rows .split-row")); }
     if (!Number.isFinite(total) || total <= 0) { renderSplitSummary(); return; }
+    // Everyone (me included) shares equally; people I treat owe nothing.
     const each = Math.floor(total / (rows.length + 1));
-    rows.forEach(function (r) { r.querySelector(".split-amount").value = String(each); });
+    rows.forEach(function (r) {
+      if (r.querySelector(".split-mode").value === "repay") r.querySelector(".split-amount").value = String(each);
+    });
+    renderSplitSummary();
+  }
+
+  // 全部我請: nobody owes me; the whole amount is one normal expense of mine.
+  function treatAll() {
+    let rows = Array.from(document.querySelectorAll("#split-rows .split-row"));
+    if (!rows.length) { addSplitRow(); rows = Array.from(document.querySelectorAll("#split-rows .split-row")); }
+    rows.forEach(function (r) {
+      const m = r.querySelector(".split-mode");
+      m.value = "treat";
+      m.dispatchEvent(new Event("change"));
+    });
     renderSplitSummary();
   }
 
@@ -2499,7 +2574,7 @@
     box.hidden = list.length === 0;
     list.forEach(function (r) {
       const li = el("li", "recent-item");
-      const label = shortDate(r.date) + " " + (r.advance_type ? r.advance_type + " " + (r.person || "") : (r.category || "")) +
+      const label = shortDate(r.date) + (r.entry_time ? " " + timeLabel(r.entry_time) : "") + " " + (r.advance_type ? r.advance_type + " " + (r.person || "") : (r.category || "")) +
         (r.note1 ? " · " + r.note1 : "");
       li.appendChild(el("span", "recent-label", label));
       li.appendChild(el("span", "recent-amt", formatTWD(r.amount)));
@@ -2549,25 +2624,22 @@
     box.appendChild(kpi("結餘", formatTWD(balance), income > 0 ? "儲蓄率 " + Math.round((balance / income) * 100) + "%" : "",
       balance >= 0 ? "is-positive" : "is-negative"));
     box.appendChild(kpi("日均支出", formatTWD(Math.round(expense / Math.max(days, 1))), isCurrent ? "到今天 " + days + " 天" : daysInMonth(ym) + " 天"));
-    renderDashCats(rows, isCurrent, days, ym);
+    renderDashCats(rows);
     renderTrend(ym);
     renderRanks(rows);
   }
 
-  function renderDashCats(rows, isCurrent, days, ym) {
+  function renderDashCats(rows) {
     const byCat = {};
     rows.forEach(function (r) { if (isExpenseRow(r)) byCat[r.category] = (byCat[r.category] || 0) + Number(r.amount); });
-    Object.keys(state.budgets || {}).forEach(function (c) { if (!(c in byCat)) byCat[c] = 0; });
     const cats = Object.keys(byCat).sort(function (a, b) { return byCat[b] - byCat[a]; });
-    const total = cats.reduce(function (s, c) { return s + byCat[c]; }, 0);
+    const total = cats.reduce(function (sum, c) { return sum + byCat[c]; }, 0);
     const max = Math.max.apply(null, cats.map(function (c) { return byCat[c]; }).concat([1]));
     const box = els.dashCats;
     box.innerHTML = "";
     if (!cats.length) { box.appendChild(el("p", "empty-state", "這個月還沒有支出。")); return; }
-    let budgetTotal = 0, budgetSpent = 0;
     cats.forEach(function (c) {
       const spent = byCat[c];
-      const budget = state.budgets[c];
       const row = el("div", "cat-row");
       row.dataset.category = c;
       const head = el("div", "cat-head");
@@ -2576,34 +2648,12 @@
       head.appendChild(el("span", "cat-amt", formatTWD(spent) + (total ? "（" + pct + "%）" : "")));
       row.appendChild(head);
       const bar = el("div", "cat-bar");
-      const fill = el("span", "cat-fill");
-      if (budget) {
-        budgetTotal += budget; budgetSpent += spent;
-        const ratio = spent / budget;
-        fill.style.width = Math.min(100, ratio * 100) + "%";
-        fill.classList.add(ratio > 1 ? "is-over" : ratio > 0.8 ? "is-warn" : "is-ok");
-        // Where the month should be by now (pace marker).
-        if (isCurrent) {
-          const pace = el("span", "cat-pace");
-          pace.style.left = Math.min(100, (days / daysInMonth(ym)) * 100) + "%";
-          pace.title = "照天數，今天大約該用到這裡";
-          bar.appendChild(pace);
-        }
-        const note = ratio > 1 ? "超出預算 " + formatTWD(spent - budget) : "預算 " + formatTWD(budget) + "，還剩 " + formatTWD(budget - spent);
-        row.appendChild(bar);
-        bar.appendChild(fill);
-        row.appendChild(el("p", "cat-note" + (ratio > 1 ? " is-over" : ""), note));
-      } else {
-        fill.style.width = (spent / max) * 100 + "%";
-        fill.classList.add("is-plain");
-        bar.appendChild(fill);
-        row.appendChild(bar);
-      }
+      const fill = el("span", "cat-fill is-plain");
+      fill.style.width = (spent / max) * 100 + "%";
+      bar.appendChild(fill);
+      row.appendChild(bar);
       box.appendChild(row);
     });
-    if (budgetTotal) {
-      box.appendChild(el("p", "cat-total", "有設預算的分類：已用 " + formatTWD(budgetSpent) + " ／ 預算 " + formatTWD(budgetTotal)));
-    }
   }
 
   function renderTrend(ym) {
@@ -2667,76 +2717,6 @@
     state.dashMonth = ym;
     els.dashMonth.value = ym;
     renderDashboard();
-  }
-
-  // ----- budgets -----
-  function openBudgetForm() {
-    const box = $("budget-form");
-    if (!box.hidden) { box.hidden = true; return; }
-    box.innerHTML = "";
-    box.appendChild(el("p", "panel-help", "每個分類填一個月預算（台幣），留空代表不設。總覽會顯示用了多少、還剩多少，超過 80% 變黃色、超過預算變紅色。"));
-    const avg = averageMonthlyByCategory(3);
-    const grid = el("div", "budget-grid");
-    state.categories.filter(function (c) { return c.type === "expense"; }).forEach(function (c) {
-      const f = el("label", "budget-field");
-      f.appendChild(el("span", "", c.name));
-      const i = document.createElement("input");
-      i.type = "text"; i.inputMode = "numeric"; i.dataset.category = c.name;
-      i.value = state.budgets[c.name] ? String(state.budgets[c.name]) : "";
-      i.placeholder = avg[c.name] ? "近 3 月平均 " + Math.round(avg[c.name]) : "不設";
-      f.appendChild(i);
-      grid.appendChild(f);
-    });
-    box.appendChild(grid);
-    const actions = el("div", "form-actions");
-    const save = el("button", "btn btn-primary", "儲存預算"); save.type = "button"; save.id = "budget-save";
-    const cancel = el("button", "btn btn-ghost", "取消"); cancel.type = "button";
-    cancel.addEventListener("click", function () { box.hidden = true; });
-    save.addEventListener("click", saveBudgets);
-    actions.appendChild(save); actions.appendChild(cancel);
-    box.appendChild(actions);
-    box.hidden = false;
-  }
-
-  function averageMonthlyByCategory(n) {
-    const out = {};
-    const cur = todayISO().slice(0, 7);
-    for (let i = 1; i <= n; i += 1) {
-      monthRows(shiftMonth(cur, -i)).forEach(function (r) {
-        if (isExpenseRow(r)) out[r.category] = (out[r.category] || 0) + Number(r.amount) / n;
-      });
-    }
-    return out;
-  }
-
-  async function saveBudgets() {
-    const inputs = Array.from(document.querySelectorAll("#budget-form input[data-category]"));
-    const upserts = [], deletes = [];
-    for (let i = 0; i < inputs.length; i += 1) {
-      const c = inputs[i].dataset.category;
-      const raw = inputs[i].value.trim();
-      if (!raw) { if (state.budgets[c]) deletes.push(c); continue; }
-      const v = evalAmount(raw);
-      if (!Number.isFinite(v) || v <= 0) { showBanner("「" + c + "」的預算要是大於 0 的數字。", true); return; }
-      upserts.push({ category: c, monthly_amount: v, updated_at: new Date().toISOString() });
-    }
-    try {
-      if (upserts.length) {
-        const { error } = await state.client.from("category_budgets").upsert(upserts, { onConflict: "user_id,category" });
-        if (error) throw error;
-      }
-      if (deletes.length) {
-        const { error } = await state.client.from("category_budgets").delete().in("category", deletes);
-        if (error) throw error;
-      }
-      $("budget-form").hidden = true;
-      await loadBudgets();
-      renderDashboard();
-      showBanner("預算已儲存。", false);
-    } catch (error) {
-      console.error(error);
-      showBanner("預算儲存失敗，請稍後再試。", true);
-    }
   }
 
   // ----- trips page -----
@@ -3103,6 +3083,9 @@
     els.txCategory.addEventListener("change", function () { state.catManual = true; });
     els.txPayment.addEventListener("change", function () { state.payManual = true; });
     els.txDate.addEventListener("change", autoPickTrip);
+    els.txTime.addEventListener("input", function () { state.timeManual = true; });
+    $("tx-time-now").addEventListener("click", function () { els.txTime.value = nowTimeISO(); state.timeManual = false; });
+    $("split-treat-all").addEventListener("click", treatAll);
     els.txTrip.addEventListener("change", function () { onTripChanged(true); });
     els.txOrig.addEventListener("input", onOrigInput);
     els.splitOn.addEventListener("change", updateSplitVisibility);
@@ -3125,7 +3108,6 @@
     els.dashMonth.addEventListener("change", function () { changeDashMonth(els.dashMonth.value); });
     $("dash-prev").addEventListener("click", function () { changeDashMonth(shiftMonth(state.dashMonth, -1)); });
     $("dash-next").addEventListener("click", function () { changeDashMonth(shiftMonth(state.dashMonth, 1)); });
-    $("budget-edit-btn").addEventListener("click", openBudgetForm);
     $("trip-new-btn").addEventListener("click", function () { state.tripDetailId = null; renderTrips(); openTripForm(null); });
     els.tripForm.addEventListener("submit", submitTrip);
     $("trip-cancel").addEventListener("click", function () { els.tripForm.hidden = true; });
@@ -3157,6 +3139,7 @@
     bindEvents();
     checkForNewVersion();
     els.txDate.value = todayISO();
+    els.txTime.value = nowTimeISO();
     els.monthFilter.value = state.month;
     els.checklistMonth.value = state.checklistMonth;
     els.dashMonth.value = state.dashMonth;

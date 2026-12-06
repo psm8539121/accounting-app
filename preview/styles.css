@@ -1063,3 +1063,17 @@ h2 { font-size: 1.2rem; }
 #form-panel, #tx-form, .quick-wrap, .form-grid > .field { min-width: 0; max-width: 100%; }
 .quick-chips { max-width: 100%; }
 .trend-detail { font-size: 0.85rem; margin: 2px 4px 4px; font-weight: 500; }
+
+/* v8.1: time of day, treat option */
+.time-row { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center; margin: 2px 0 6px; }
+.time-row label { grid-column: 1 / -1; font-size: 0.85rem; color: var(--muted); margin: 0; }
+.time-row input { margin: 0; min-height: 42px; }
+.tx-time { display: block; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 1px; }
+.split-row { grid-template-columns: minmax(0, 1fr) 96px 84px auto; }
+.split-row select { margin: 0 !important; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; padding: 0 6px; background: #fff; }
+.split-row input:disabled { background: #f1ede3; }
+.split-row[data-mode="treat"] .split-person { border-color: #e2c48a; }
+@media (max-width: 520px) {
+  .split-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; }
+  .split-row .split-person { grid-column: 1 / -1; }
+}
