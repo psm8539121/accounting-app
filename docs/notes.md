@@ -11,10 +11,19 @@
 ### 用介面匯出 CSV（適合偶爾備份）
 
 1. 打開 [Supabase Dashboard](https://supabase.com/dashboard) 並進入此專案。
-2. 到 Table Editor，分別打開 `transactions`、`recurring_items`、`stock_trades`、`stock_prices`（以及若有需要的 `categories`、`payment_methods`）。
+2. 到 Table Editor，分別打開 `transactions`、`recurring_items`、`stock_trades`、`stock_prices`、`trips`、`entry_templates`、`split_members`（以及若有需要的 `categories`、`payment_methods`）。
 3. 用匯出功能存成 CSV，放到你自己的安全位置。
 
 CSV 適合閱讀與試算表，但還原時要自己處理欄位與 UUID。固定項目與股票交易請一併匯出，不要只存記帳明細。
+
+### 用網站內建的備份（v8 起）
+
+登入後到「總覽」分頁最下方的「備份」：
+
+- **下載全部紀錄（CSV）**：一個資料列一行，適合用試算表看。
+- **下載完整備份（JSON）**：包含全部 10 張資料表（記帳、分類、付款方式、對象、固定項目、股票交易、現價、旅行、常用、分攤名單），適合留存。
+
+檔案含有你的真實帳務，請放在私人位置，不要提交到 GitHub。
 
 ### 用 `pg_dump`（較完整）
 
@@ -26,6 +35,9 @@ pg_dump --no-owner --no-acl \
   --table=public.recurring_items \
   --table=public.stock_trades \
   --table=public.stock_prices \
+  --table=public.trips \
+  --table=public.entry_templates \
+  --table=public.split_members \
   --table=public.categories \
   --table=public.payment_methods \
   --table=public.people \
@@ -73,7 +85,7 @@ Supabase 可以把使用者密碼拿去和已知外洩密碼資料庫比對（le
 - 點畫面上「網站有新版本，請按這裡重新載入」的橫幅（若有出現）。
 - 或強制重新整理：Windows 常用 `Ctrl + F5`，或在開發者工具開啟時用「清空快取並硬性重新載入」。
 
-改過程式要上線時，請同時更新 `index.html` 的 `<meta name="app-version">`、腳本與樣式的 `?v=`，以及 `app.js` 的 `APP_VERSION`，三者保持相同。
+改過程式要上線時，請同時更新 `index.html` 的 `<meta name="app-version">`、腳本與樣式的 `?v=`，以及 `app.js` 的 `APP_VERSION`，三者保持相同（目前都是 `8.3`）。
 
 ## 手續費常數與固定項目要改哪裡
 
@@ -88,6 +100,7 @@ Supabase 可以把使用者密碼拿去和已知外洩密碼資料庫比對（le
 - 截圖只能用示範資料，不能出現真實金額、往來對象真實姓名、券商帳號、真實姓名、登入密碼或可避免出現的使用者 UUID。
 - 不要在 issue、commit 訊息或 README 貼上真實帳務。
 - `supabase/schema.sql` 使用 `OWNER_USER_ID` 占位符，不要改回真實 UUID 再提交。
+- 備份檔（CSV／JSON）內有真實帳務，不要放進這個倉庫。
 
 ## 如何從零重建
 
@@ -95,12 +108,12 @@ Supabase 可以把使用者密碼拿去和已知外洩密碼資料庫比對（le
 
 1. 在 Supabase 建立新專案，區域可選靠近台灣的機房。等資料庫就緒。
 2. 在 Authentication 設定中**關閉公開註冊**（Disable new user sign-ups）。建立**一個**電子郵件帳號，記下它在 `auth.users` 的 UUID。
-3. 用 SQL Editor 執行 [`supabase/schema.sql`](../supabase/schema.sql)。執行前把檔案中所有 `OWNER_USER_ID` 換成上一步的 UUID。
+3. 用 SQL Editor 執行 [`supabase/schema.sql`](../supabase/schema.sql)（已是 v8.3 的完整結構，不必再逐一套用 `supabase/migrations/`）。執行前把檔案中所有 `OWNER_USER_ID` 換成上一步的 UUID。
 4. 種子資料會建立分類、付款方式，以及固定項目的名稱與比對規則（不含金額）。用擁有者身分確認 `recurring_items.user_id` 是這個帳號；若 SQL 不是以該使用者身分執行，請把 `user_id` 更新成該 UUID。
-5. 需要時再自行填入預估金額、或從備份還原 `transactions`／`stock_trades`／`stock_prices`。還原後確認每列的 `user_id` 仍指向擁有者。
+5. 需要時再自行填入預估金額、或從備份還原 `transactions`／`stock_trades`／`stock_prices`／`trips`／`entry_templates`／`split_members`。還原後確認每列的 `user_id` 仍指向擁有者。
 6. 複製這個前端倉庫（或只複製根目錄的 `index.html`、`styles.css`、`app.js`、`config.js`），修改 `config.js` 為新專案的 URL 與 **publishable** key。不要放入 service_role。
 7. 用 GitHub Pages 發布（例如 `main` 分支根目錄），並確認網站位址。
-8. 用擁有者帳號登入做一次煙霧測試：記一筆支出、一筆收入、一筆代墊、看月結是否排除代墊、固定項目能否匹配、投資試算與持倉是否正確。
+8. 用擁有者帳號登入做一次煙霧測試：記一筆支出、一筆收入、一筆代墊、一筆分攤、看月結是否排除代墊、固定項目能否匹配、投資試算與持倉是否正確。
 9. 登入後若什麼都看不到，幾乎都是 RLS 的 UUID 填錯，或登入的不是那個擁有者帳號。
 
 本機預覽不必發佈：在專案資料夾執行 `python3 -m http.server 8765`，瀏覽器打開 `http://localhost:8765` 即可，仍會連上 `config.js` 裡的那個 Supabase 專案。

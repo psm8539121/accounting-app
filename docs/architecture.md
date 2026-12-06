@@ -6,7 +6,7 @@
 
 這是一個**不需要編譯**的靜態網站：
 
-- **前端**：`index.html`、`styles.css`、`config.js`、`app.js`。瀏覽器直接執行。
+- **前端**：`index.html`、`styles.css`、`config.js`、`app.js`（v8.3，六個分頁）。瀏覽器直接執行。
 - **託管**：GitHub Pages，網址是 https://psm8539121.github.io/accounting-app/ ，對應這個公開倉庫的 `main` 分支。
 - **後端**：Supabase（PostgreSQL + Auth）。前端用官方的 **supabase-js**（經 CDN 載入），沒有自己的伺服器、也沒有 bundler。
 - **身分驗證**：電子郵件 + 密碼（`signInWithPassword`）。公開註冊已關閉，只有一個可用帳號。
@@ -30,12 +30,14 @@ accounting-app/
   app.js                  全部前端邏輯（單一 IIFE，不打包）
   README.md               總覽與文件目錄
   docs/                   使用說明與截圖
-  supabase/schema.sql     從正式資料庫內省匯出的結構（不含帳務資料）
+  supabase/schema.sql     從正式資料庫內省匯出的結構（v8.3，不含帳務資料）
+  supabase/migrations/    v8 到 v8.2 的 migration（只增不改），檔名版本與資料庫一致
+  preview/                v8 試用期的預覽複本（功能同正式版，標示為預覽；可有不同步的新試作）
 ```
 
-根目錄這四個前端檔案就是線上網站的全部程式。若倉庫裡之後出現 `preview/` 目錄，那是預覽用複本，不會取代根目錄這份正式頁面。
+根目錄這四個前端檔案就是線上網站的全部程式。`preview/` 是預覽用複本，和正式版共用同一個資料庫；新功能先在那裡試用，確認後再換到根目錄。
 
-`app.js` 會把少數純函式掛在 `window.__accountingApp`（例如手續費試算、固定項目比對），方便檢查，不會改變畫面。
+`app.js` 會把少數純函式掛在 `window.__accountingApp`（例如手續費試算、固定項目比對、常用按鈕與標籤推算），方便檢查，不會改變畫面。
 
 ## 資料表、檢視與欄位
 
@@ -77,10 +79,28 @@ accounting-app/
 | `payment_method` | 付款方式名稱 |
 | `person` | 代墊對象，自由輸入文字 |
 | `advance_type` | 空值代表一般收支；否則必須是「我代墊」「對方代墊」「對方還我」「我還對方」四者之一 |
-| `note1`, `note2` | 備註 |
+| `note1`, `note2` | 備註。`note2` 在 v8.2 起不再由畫面編輯（改用 `tags`），舊內容保留並唯讀顯示 |
 | `user_id` | 預設 `auth.uid()`；使用者刪除時設為空（`ON DELETE SET NULL`） |
+| `trip_id` | （v8）所屬旅行，刪除旅行時設為空 |
+| `orig_amount`, `orig_currency` | （v8）外幣原始金額與幣別；`amount` 仍是台幣 |
+| `entry_time` | （v8.1）一天中的時間，舊資料為空 |
+| `tags` | （v8.2）標籤陣列（`text[]`），GIN 索引 |
+| `split_group` | （v8）同一次分攤的資料列共用同一個值 |
+| `split_role` | （v8.2）`own`＝我自己的份、`treat`＝我請客的人情往來支出；一般列為空 |
 
-限制：`category` 與 `advance_type` 至少要有一個。索引在 `date` 與 `person`。
+限制：`category` 與 `advance_type` 至少要有一個；`split_role` 只能是 `own` 或 `treat`。索引在 `date`、`person`、`(date, entry_time)`、`trip_id`、`split_group` 與 `tags`。新欄位全部可為空，v7.1 以前的程式與舊資料不受影響。
+
+#### `trips`（v8）
+
+旅行或專案：`name`、`start_date`／`end_date`、`currency`（三碼大寫）、`fx_rate`（1 外幣兌台幣）、`budget`（欄位保留，畫面目前不用）、`note`、`archived`。
+
+#### `entry_templates`（v8）
+
+「常用」按鈕：`label`、`type`（`expense`／`income`）、`category`、`amount`、`payment_method`、`note1`、`tags`（v8.2）、`sort_order`。
+
+#### `split_members`（v8.2）
+
+分攤裡「我請客」的人：`split_group`、`person`、`kind`（目前只有 `treat`）、`amount`（可為空＝不計價）。要還我的人仍是一般的「我代墊」資料列，所以代墊結算不用改。
 
 #### `recurring_items`
 
@@ -190,11 +210,11 @@ accounting-app/
 
 ### 權限（grants）
 
-`anon` 與 `public` 對上述資料表與檢視都沒有權限。`authenticated` 對資料表有 `SELECT, INSERT, UPDATE, DELETE`，對四個檢視有 `SELECT`。沒有登入的訪客無法讀寫任何帳務資料。
+`anon` 與 `public` 對所有資料表與檢視都沒有權限。`authenticated` 對資料表有 `SELECT, INSERT, UPDATE, DELETE`，對四個檢視有 `SELECT`。沒有登入的訪客無法讀寫任何帳務資料。
 
 ## RLS：「Owner only」
 
-每一張資料表都開啟 RLS，並且只有一條政策，名稱都是 `Owner only`：
+每一張資料表都開啟 RLS。原本的七張表（`categories`、`payment_methods`、`people`、`transactions`、`recurring_items`、`stock_trades`、`stock_prices`）各有一條政策，名稱是 `Owner only`；v8 新增的三張表（`trips`、`entry_templates`、`split_members`）各有一條 `Owner rows`，條件是 `auth.uid() = user_id`。因為只有一個帳號，兩種寫法的效果相同。`Owner only` 的內容如下：
 
 - 適用角色：`authenticated`
 - 動作：`ALL`（讀寫刪改）
@@ -225,13 +245,17 @@ publishable key 出現在公開網站上是正常的。萬一有人拿到它，�
 4. **買股票不是支出，股利不是收入。** 股票只寫入 `stock_trades`。「本月投入投資」是買進減賣出的現金淨額，顯示在月結下方作為參考，**不加入支出、也不改變結餘**。股利在投資分頁另列。
 5. **公司報銷是代墊，不是收入。** 對象填「公司」，類型用「我代墊／對方還我」。
 6. **持倉成本用移動平均法**，買進手續費計入成本；賣出手續費與交易稅從實收扣除，進入已實現損益。未實現損益＝市值－成本，目前不預扣「若現在賣掉」的費用。
+7. **分攤：要還我是代墊，我請客是我的人情往來支出。** 「要還我」寫成「我代墊」（對象為那個人）；「我請客」不會變成代墊，金額記成既有分類「人情往來」的支出，請客名單另存 `split_members`，名單不寫進備註。不計價的請客，與分不出來的自己份，合併成一筆人情往來支出。月支出算「自己的份＋請客」，代墊不計。
+8. **一次分攤在畫面上是一列。** 同一個 `split_group` 的資料列在紀錄裡合併顯示；編輯會先新增新的一組、成功後再刪舊的一組，刪除則整組刪除。分類合計仍按資料列計算；總覽的「最常記」「最大筆支出」把一組算一筆。
+9. **標籤取代備註 2。** 儲存前整理：去前後空白、去開頭的 `#`、大小寫視為相同。刪除標籤只改 `tags`，不會刪除紀錄。
+10. **資料庫變更只增不改。** v8 以後的 migration 只新增資料表、可為空的欄位與索引（見 `supabase/migrations/`），不更動既有欄位與資料。
 
 ## 版本編號與快取破壞（cache-busting）
 
 GitHub Pages 可能把靜態檔案快取一段時間（回應頭常見 `Cache-Control: max-age=600`，約十分鐘）。為了讓使用者盡快拿到新版：
 
-- `index.html` 有 `<meta name="app-version" content="7.1">`。
-- 引入 `styles.css`、`config.js`、`app.js` 時加上查詢字串 `?v=7.1`。改版時兩個地方都要一起改，並同步 `app.js` 裡的 `APP_VERSION`。
+- `index.html` 有 `<meta name="app-version" content="8.3">`。
+- 引入 `styles.css`、`config.js`、`app.js` 時加上查詢字串 `?v=8.3`。改版時兩個地方都要一起改，並同步 `app.js` 裡的 `APP_VERSION`。
 - 頁面載入時會再以 `cache: "no-store"` 抓一次 `index.html`，比對裡面的 `app-version` 和目前頁面的 meta。若不一致，會出現「網站有新版本，請按這裡重新載入」的橫幅；點了會帶一個隨機查詢參數重新載入。
 
 使用者端若仍看到舊畫面，請強制重新整理（見 [應注意事項](notes.md)）。

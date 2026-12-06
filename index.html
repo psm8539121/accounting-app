@@ -4,13 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#1f3d36">
-  <meta name="app-version" content="7.1">
+  <meta name="app-version" content="8.3">
   <title>個人記帳</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=7.1">
+  <link rel="stylesheet" href="styles.css?v=8.3">
 </head>
 <body>
   <div id="app">
@@ -27,7 +27,7 @@
           <p id="login-error" class="form-error" role="alert" hidden></p>
           <button type="submit" id="login-submit" class="btn btn-primary">登入</button>
         </form>
-        <p class="version-note">版本 7.1</p>
+        <p class="version-note">版本 8.3</p>
       </div>
     </section>
 
@@ -35,15 +35,17 @@
       <header class="app-header">
         <div class="header-inner">
           <div>
-            <p class="header-kicker">個人記帳</p>
+            <p class="header-kicker">個人記帳 <span class="version-chip">v8.3</span></p>
             <p id="user-email" class="header-email"></p>
           </div>
           <button type="button" id="logout-btn" class="btn btn-ghost">登出</button>
         </div>
         <nav class="tab-nav" aria-label="主要功能">
-          <button type="button" class="tab-btn is-active" data-view="new">記一筆</button>
+          <button type="button" class="tab-btn is-active" data-view="new">記帳</button>
           <button type="button" class="tab-btn" data-view="list">紀錄</button>
-          <button type="button" class="tab-btn" data-view="advances">代墊結算</button>
+          <button type="button" class="tab-btn" data-view="dash">總覽</button>
+          <button type="button" class="tab-btn" data-view="advances">代墊</button>
+          <button type="button" class="tab-btn" data-view="trips">旅行</button>
           <button type="button" class="tab-btn" data-view="invest">投資</button>
         </nav>
       </header>
@@ -55,6 +57,10 @@
         <section id="form-panel" class="panel" data-panel-part="form">
           <h2 id="form-title">新增紀錄</h2>
           <form id="tx-form" novalidate method="post" onsubmit="return false;">
+            <div id="quick-wrap" class="quick-wrap" hidden>
+              <div class="quick-head"><span>常用</span><button type="button" id="tpl-manage-btn" class="btn-link">管理常用</button></div>
+              <div id="quick-chips" class="quick-chips" role="list"></div>
+            </div>
             <div class="form-grid">
               <div class="field field-wide">
                 <div class="type-toggle" role="group" aria-label="記帳類型">
@@ -65,13 +71,28 @@
               <div class="field">
                 <label for="tx-date">日期</label>
                 <input id="tx-date" name="date" type="date" required>
+                <div class="time-row">
+                  <label for="tx-time">時間（時:分:秒）</label>
+                  <input id="tx-time" name="entry_time" type="time" step="1">
+                  <button type="button" id="tx-time-now" class="chip-mini">現在</button>
+                </div>
+                <div class="date-shortcuts"><button type="button" class="chip-mini" data-day-offset="0">今天</button><button type="button" class="chip-mini" data-day-offset="-1">昨天</button><button type="button" class="chip-mini" data-day-offset="-2">前天</button></div>
               </div>
               <div class="field">
                 <label for="tx-amount">金額</label>
                 <div class="amount-input">
                   <span class="amount-prefix">NT$</span>
-                  <input id="tx-amount" name="amount" type="number" inputmode="decimal" min="0" step="0.01" required placeholder="0">
+                  <input id="tx-amount" name="amount" type="text" inputmode="decimal" autocomplete="off" required placeholder="0">
                 </div>
+                <div class="calc-keys" aria-label="計算機">
+                  <button type="button" class="calc-key" data-calc="+">＋</button>
+                  <button type="button" class="calc-key" data-calc="-">－</button>
+                  <button type="button" class="calc-key" data-calc="*">×</button>
+                  <button type="button" class="calc-key" data-calc="/">÷</button>
+                  <button type="button" class="calc-key" data-calc="=">＝</button>
+                  <button type="button" class="calc-key calc-ac" data-calc="AC">AC</button>
+                </div>
+                <p id="calc-preview" class="field-hint" hidden></p>
               </div>
               <div class="field">
                 <label for="tx-category" id="tx-category-label">分類</label>
@@ -101,21 +122,60 @@
                 </select>
               </div>
               <p id="advance-hint" class="advance-hint field-wide" hidden>代墊模式：這筆不會算進收入或支出，只會出現在「代墊結算」。需要填寫對象，分類可以不填。（例如公司報銷：對象填「公司」，先付用「我代墊」，公司還款用「對方還我」。）</p>
-              <div class="field field-wide">
-                <label for="tx-note1">備註 1</label>
-                <input id="tx-note1" name="note1" type="text" maxlength="200">
+              <div class="field">
+                <label for="tx-trip">旅行／專案（選填）</label>
+                <select id="tx-trip"><option value="">無</option></select>
+              </div>
+              <div class="field" id="fx-field" hidden>
+                <label for="tx-orig" id="tx-orig-label">外幣金額</label>
+                <input id="tx-orig" type="text" inputmode="decimal" autocomplete="off" placeholder="例如 1200">
+                <p id="fx-hint" class="field-hint"></p>
+              </div>
+              <div class="field field-wide split-box" id="split-box">
+                <label class="ri-check split-toggle"><input id="split-on" type="checkbox"> 這筆有幫別人付（分攤）</label>
+                <div id="split-body" class="split-body" hidden>
+                  <p class="field-hint">上面的「金額」填<strong>你實際付出的總額</strong>。每個人選：「要還我」（記成「我代墊」，代墊結算會算他欠你多少）、「我請客・有金額」（那一份記成你自己的「人情往來」支出）、「我請客・不計價」（只記名字，分不出來的部分一起記成一筆人情支出）。</p>
+                  <div id="split-rows" class="split-rows"></div>
+                  <div class="split-actions">
+                    <button type="button" id="split-add" class="btn btn-tiny">＋ 加一個人</button>
+                    <button type="button" id="split-even" class="btn btn-tiny">平均分（含我）</button>
+                    <button type="button" id="split-treat-all" class="btn btn-tiny">全部我請</button>
+                  </div>
+                  <p id="split-summary" class="split-summary" aria-live="polite"></p>
+                </div>
               </div>
               <div class="field field-wide">
-                <label for="tx-note2">備註 2</label>
-                <input id="tx-note2" name="note2" type="text" maxlength="200">
+                <label for="tx-note1">備註 1（店家／品項，輸入時會提示以前記過的）</label>
+                <input id="tx-note1" name="note1" type="text" maxlength="200" list="note-suggestions" autocomplete="off">
+                <datalist id="note-suggestions"></datalist>
+                <p id="note-hint" class="field-hint" hidden></p>
+              </div>
+              <div class="field field-wide tags-field">
+                <label for="tx-tag-input">標籤（選填，輸入後按 Enter 或逗號；會提示以前用過的）</label>
+                <div id="tag-box" class="tag-box">
+                  <span id="tag-chips" class="tag-chips"></span>
+                  <input id="tx-tag-input" type="text" maxlength="40" autocomplete="off" placeholder="例如 聚餐、日本、hachi">
+                </div>
+                <div id="tag-suggest" class="tag-suggest" aria-label="用過的標籤"></div>
+                <p id="note2-ro" class="field-hint note2-ro" hidden></p>
               </div>
             </div>
             <p id="tx-error" class="form-error" role="alert" hidden></p>
+            <p class="field-hint tpl-save-row"><label class="ri-check"><input id="tpl-save" type="checkbox"> 存成常用（下次一按就帶入）</label></p>
             <div class="form-actions">
               <button type="submit" id="tx-submit" class="btn btn-primary">儲存</button>
               <button type="button" id="tx-cancel" class="btn btn-ghost" hidden>取消編輯</button>
             </div>
           </form>
+          <div id="recent-saved" class="recent-saved" hidden>
+            <h3>剛剛記的</h3>
+            <ul id="recent-saved-list" class="recent-saved-list"></ul>
+          </div>
+          <div id="tpl-manage" class="tpl-manage" hidden>
+            <h3>管理常用</h3>
+            <p class="panel-help">「常用」會先列你存的項目，再自動補上最近 120 天最常記的。這裡可以刪除你存的項目。</p>
+            <ul id="tpl-list" class="tpl-list"></ul>
+          </div>
         </section>
 
         <section id="checklist-panel" class="panel checklist-panel" aria-labelledby="checklist-title">
@@ -230,6 +290,27 @@
               <button type="button" id="month-all" class="btn btn-tiny">全部</button>
             </div>
           </div>
+          <div class="search-bar">
+            <input id="search-q" type="search" placeholder="搜尋備註、對象、分類、標籤或金額（例如 hachi、紅茶、>1000）" autocomplete="off">
+            <select id="search-type" aria-label="類型">
+              <option value="">全部類型</option>
+              <option value="expense">支出</option>
+              <option value="income">收入</option>
+              <option value="advance">代墊</option>
+              <option value="split">分攤</option>
+            </select>
+            <select id="search-category" aria-label="分類"><option value="">全部分類</option></select>
+            <select id="search-trip" aria-label="旅行"><option value="">全部旅行</option></select>
+            <button type="button" id="export-csv" class="btn btn-tiny">匯出 CSV</button>
+            <button type="button" id="tag-manage-btn" class="btn btn-tiny">標籤管理</button>
+          </div>
+          <div id="tag-bar" class="tag-bar" hidden></div>
+          <div id="tag-manage" class="tag-manage" hidden>
+            <h3>標籤管理</h3>
+            <p class="panel-help">點標籤名稱可以只看那個標籤。在右邊輸入新名字按「改名／合併」，改成已經有的名字就會合併（大小寫視為同一個）。</p>
+            <ul id="tag-manage-list" class="tag-manage-list"></ul>
+          </div>
+          <p id="search-result" class="search-result" hidden></p>
           <div id="month-summary" class="month-summary" aria-live="polite">
             <p id="month-summary-label" class="month-summary-label"></p>
             <div class="month-summary-grid">
@@ -243,9 +324,73 @@
           <ul id="tx-list" class="tx-list"></ul>
         </section>
 
+        <section id="view-dash" class="panel" data-panel="dash" hidden>
+          <div class="panel-head">
+            <h2>總覽</h2>
+            <div class="month-filter">
+              <button type="button" id="dash-prev" class="btn btn-tiny" aria-label="上個月">‹</button>
+              <input id="dash-month" type="month">
+              <button type="button" id="dash-next" class="btn btn-tiny" aria-label="下個月">›</button>
+            </div>
+          </div>
+          <div id="dash-kpis" class="dash-kpis"></div>
+          <h3 class="dash-h">分類支出</h3>
+          <div id="dash-cats" class="dash-cats"></div>
+          <h3 class="dash-h">近 12 個月收支</h3>
+          <div id="dash-trend" class="dash-trend"></div>
+          <div class="dash-two">
+            <div><h3 class="dash-h">本月最常記</h3><ol id="dash-top-notes" class="dash-rank"></ol></div>
+            <div><h3 class="dash-h">本月最大筆支出</h3><ol id="dash-top-big" class="dash-rank"></ol></div>
+          </div>
+          <h3 class="dash-h">備份</h3>
+          <p class="panel-help">把所有資料下載成檔案存在你的電腦或雲端硬碟。CSV 可以用 Excel／Google 試算表打開；完整備份（JSON）包含所有資料表，之後可以用來還原。</p>
+          <div class="backup-actions">
+            <button type="button" id="backup-csv" class="btn btn-ghost">下載全部紀錄（CSV）</button>
+            <button type="button" id="backup-json" class="btn btn-ghost">下載完整備份（JSON）</button>
+          </div>
+        </section>
+
+        <section id="view-trips" class="panel" data-panel="trips" hidden>
+          <div class="panel-head">
+            <h2>旅行／專案</h2>
+            <button type="button" id="trip-new-btn" class="btn btn-tiny">＋ 新增旅行</button>
+          </div>
+          <p class="panel-help">把一趟旅行（或一個專案）的紀錄掛在一起，就能看總共花多少、每天花多少、誰還欠你錢。記帳時選「旅行／專案」，日期在旅行期間內會自動幫你選好。旅行設了外幣和匯率，記帳時可以直接輸入外幣金額。</p>
+          <form id="trip-form" class="trip-form" novalidate method="post" onsubmit="return false;" hidden>
+            <h3 id="trip-form-title">新增旅行</h3>
+            <div class="form-grid">
+              <div class="field field-wide"><label for="trip-name">名稱</label><input id="trip-name" type="text" maxlength="60" placeholder="例如 2027 東京" autocomplete="off"></div>
+              <div class="field"><label for="trip-start">開始日期</label><input id="trip-start" type="date"></div>
+              <div class="field"><label for="trip-end">結束日期</label><input id="trip-end" type="date"></div>
+              <div class="field"><label for="trip-currency">當地幣別</label>
+                <select id="trip-currency">
+                  <option value="TWD">台幣 TWD</option><option value="JPY">日圓 JPY</option><option value="KRW">韓圓 KRW</option>
+                  <option value="USD">美元 USD</option><option value="EUR">歐元 EUR</option><option value="THB">泰銖 THB</option>
+                  <option value="HKD">港幣 HKD</option><option value="CNY">人民幣 CNY</option><option value="VND">越南盾 VND</option>
+                  <option value="SGD">新幣 SGD</option><option value="GBP">英鎊 GBP</option><option value="AUD">澳幣 AUD</option>
+                </select>
+              </div>
+              <div class="field"><label for="trip-rate">匯率（1 外幣 = 幾台幣）</label>
+                <div class="inline-input"><input id="trip-rate" type="text" inputmode="decimal" placeholder="例如 0.21"><button type="button" id="trip-rate-fetch" class="btn btn-tiny">抓今日匯率</button></div>
+                <p id="trip-rate-hint" class="field-hint">可以填你實際換匯的匯率；按「抓今日匯率」會從公開匯率服務抓參考值。</p>
+              </div>
+              <div class="field"><label for="trip-budget">預算（台幣，選填）</label><input id="trip-budget" type="text" inputmode="decimal" placeholder="例如 40000"></div>
+              <div class="field field-wide"><label for="trip-note">備註（選填）</label><input id="trip-note" type="text" maxlength="200"></div>
+            </div>
+            <p id="trip-error" class="form-error" role="alert" hidden></p>
+            <div class="form-actions">
+              <button type="submit" id="trip-submit" class="btn btn-primary">儲存旅行</button>
+              <button type="button" id="trip-cancel" class="btn btn-ghost">取消</button>
+            </div>
+          </form>
+          <p id="trip-empty" class="empty-state" hidden>還沒有旅行。按右上角「新增旅行」建立第一趟。</p>
+          <div id="trip-list" class="trip-list"></div>
+          <div id="trip-detail" class="trip-detail" hidden></div>
+        </section>
+
         <section id="view-advances" class="panel" data-panel="advances" hidden>
           <h2>代墊結算</h2>
-          <p class="panel-help">依對象彙總目前還未結清的代墊金額。</p>
+          <p class="panel-help">依對象彙總目前還未結清的代墊金額。按「明細」看每一筆；按「結清」會幫你在記帳頁填好一筆還款，確認後存檔就好。</p>
           <p id="advance-empty" class="empty-state" hidden>目前沒有代墊紀錄。</p>
           <div id="advance-list" class="advance-list"></div>
         </section>
@@ -359,7 +504,7 @@
   </noscript>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-  <script src="config.js?v=7.1"></script>
-  <script src="app.js?v=7.1"></script>
+  <script src="config.js?v=8.3"></script>
+  <script src="app.js?v=8.3"></script>
 </body>
 </html>

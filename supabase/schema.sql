@@ -1,14 +1,16 @@
 -- =============================================================================
 -- Personal accounting app — public schema snapshot
--- Generated from the live Supabase database by SQL introspection.
+-- Generated from the live Supabase database by SQL introspection (v8.3).
+-- The incremental steps behind it are in supabase/migrations/.
 --
 -- This file has NO transaction rows, NO stock trades, NO prices, and NO
 -- personal amounts. Recurring-item seeds include names and matching rules
 -- only; expected_amount and fallback amount ranges are left NULL.
 --
--- RLS: every table uses a single policy named "Owner only". Lookup tables
+-- RLS: the original tables use a single policy named "Owner only". Lookup tables
 -- (categories, payment_methods, people) have no user_id column, so the
 -- policy is bound to one owner account rather than `auth.uid() = user_id`.
+-- The v8 tables (trips, entry_templates, split_members) use "Owner rows".
 -- Before you run this file, replace every OWNER_USER_ID with that account's
 -- UUID from auth.users (do not commit a real UUID if the repo is public).
 --
@@ -40,6 +42,24 @@ create table public.people (
   name text not null unique
 );
 
+-- Trips / projects (v8). A transaction can be tagged to one trip; foreign-currency
+-- trips keep the original amount on the transaction.
+create table public.trips (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  name text not null check (length(btrim(name)) > 0),
+  start_date date,
+  end_date date,
+  currency text not null default 'TWD' check (currency ~ '^[A-Z]{3}$'),
+  fx_rate numeric check (fx_rate is null or fx_rate > 0),
+  budget numeric check (budget is null or budget > 0),
+  note text,
+  archived boolean not null default false,
+  created_at timestamptz not null default now(),
+  check (start_date is null or end_date is null or start_date <= end_date)
+);
+create index trips_user_idx on public.trips using btree (user_id, start_date);
+
 -- Ledger rows. Amounts are always positive; the category type (or an
 -- advance_type) decides how the row is interpreted. person is free text and
 -- is not a foreign key to public.people, so new names can be typed on the fly.
@@ -55,6 +75,19 @@ create table public.transactions (
   note1 text,
   note2 text,
   user_id uuid default auth.uid() references auth.users (id) on delete set null,
+  -- v8+ columns (all nullable; older rows stay NULL):
+  --   trip_id / orig_amount / orig_currency : trip tag and foreign-currency original
+  --   split_group / split_role               : rows created by one split entry ('own' | 'treat')
+  --   entry_time                             : time of day
+  --   tags                                   : free-form tags (replaces note2 in the app)
+  trip_id uuid references public.trips (id) on delete set null,
+  split_group uuid,
+  split_role text,
+  orig_amount numeric,
+  orig_currency text,
+  entry_time time,
+  tags text[],
+  constraint transactions_split_role_check check (((split_role is null) or (split_role = any (array['own'::text, 'treat'::text])))),
   constraint transactions_amount_positive_check check ((amount > (0)::numeric)),
   constraint transactions_category_or_advance_check check (((category is not null) or (advance_type is not null))),
   constraint transactions_advance_type_check check (((advance_type is null) or (advance_type = any (array['我代墊'::text, '對方代墊'::text, '對方還我'::text, '我還對方'::text]))))
@@ -62,6 +95,40 @@ create table public.transactions (
 
 create index transactions_date_idx on public.transactions using btree (date);
 create index transactions_person_idx on public.transactions using btree (person);
+create index transactions_date_time_idx on public.transactions using btree (date, entry_time);
+create index transactions_trip_idx on public.transactions using btree (trip_id) where trip_id is not null;
+create index transactions_split_idx on public.transactions using btree (split_group) where split_group is not null;
+create index transactions_tags_gin on public.transactions using gin (tags) where tags is not null;
+
+-- Quick-entry templates (v8). Shown as 「常用」 buttons in the entry form.
+create table public.entry_templates (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  label text not null check (length(btrim(label)) > 0),
+  type text not null default 'expense' check (type in ('expense','income')),
+  category text,
+  amount numeric check (amount is null or amount > 0),
+  payment_method text,
+  note1 text,
+  tags text[],
+  sort_order integer not null default 100,
+  created_at timestamptz not null default now()
+);
+create index entry_templates_user_idx on public.entry_templates using btree (user_id, sort_order);
+
+-- People who were treated (我請客) in a split group (v8.2). Advance people stay as
+-- normal 我代墊 rows in public.transactions; treated people never become advances.
+-- The treat money itself is an ordinary 人情往來 expense row in the same split_group.
+create table public.split_members (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  split_group uuid not null,
+  person text not null check (length(btrim(person)) > 0),
+  kind text not null default 'treat' check (kind in ('treat')),
+  amount numeric check (amount is null or amount > 0),
+  created_at timestamptz not null default now()
+);
+create index split_members_group_idx on public.split_members using btree (user_id, split_group);
 
 -- Monthly checklist of recurring income/expense items. Matched in the app
 -- against public.transactions (keywords, exclusions, optional category and
@@ -288,8 +355,14 @@ alter table public.transactions enable row level security;
 alter table public.recurring_items enable row level security;
 alter table public.stock_trades enable row level security;
 alter table public.stock_prices enable row level security;
+alter table public.trips enable row level security;
+alter table public.entry_templates enable row level security;
+alter table public.split_members enable row level security;
 
--- Repeat this policy on every table. Replace OWNER_USER_ID first.
+-- Repeat this policy on every original table. Replace OWNER_USER_ID first.
+-- The v8 tables (trips, entry_templates, split_members) use the plain per-row
+-- rule `auth.uid() = user_id` under the policy name "Owner rows" (see the end
+-- of this section); with a single account both rules give the same access.
 create policy "Owner only" on public.categories
   for all to authenticated
   using ((select auth.uid()) = 'OWNER_USER_ID'::uuid)
@@ -325,6 +398,21 @@ create policy "Owner only" on public.stock_prices
   using ((select auth.uid()) = 'OWNER_USER_ID'::uuid)
   with check ((select auth.uid()) = 'OWNER_USER_ID'::uuid);
 
+create policy "Owner rows" on public.trips
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+create policy "Owner rows" on public.entry_templates
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+create policy "Owner rows" on public.split_members
+  for all to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
 -- =============================================================================
 -- Grants (anon has no access)
 -- =============================================================================
@@ -336,6 +424,9 @@ revoke all on public.transactions from anon, public;
 revoke all on public.recurring_items from anon, public;
 revoke all on public.stock_trades from anon, public;
 revoke all on public.stock_prices from anon, public;
+revoke all on public.trips from anon, public;
+revoke all on public.entry_templates from anon, public;
+revoke all on public.split_members from anon, public;
 revoke all on public.monthly_summary from anon, public;
 revoke all on public.advance_summary from anon, public;
 revoke all on public.stock_holdings from anon, public;
@@ -348,6 +439,9 @@ grant select, insert, update, delete on public.transactions to authenticated;
 grant select, insert, update, delete on public.recurring_items to authenticated;
 grant select, insert, update, delete on public.stock_trades to authenticated;
 grant select, insert, update, delete on public.stock_prices to authenticated;
+grant select, insert, update, delete on public.trips to authenticated;
+grant select, insert, update, delete on public.entry_templates to authenticated;
+grant select, insert, update, delete on public.split_members to authenticated;
 grant select on public.monthly_summary to authenticated;
 grant select on public.advance_summary to authenticated;
 grant select on public.stock_holdings to authenticated;
